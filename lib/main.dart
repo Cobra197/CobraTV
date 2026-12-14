@@ -297,13 +297,16 @@ class TvLibraryManager extends ChangeNotifier {
       if (raw == null || raw.isEmpty) {
         return (channels: <Channel>[], epgUrl: epgUrl);
       }
-      final list = jsonDecode(raw) as List<dynamic>;
-      final channels = list
-          .whereType>()
-          .map(Channel.fromJson)
-          .where((c) => c.url.isNotEmpty)
-          .toList();
-      return (channels: channels, epgUrl: epgUrl);
+         final list = jsonDecode(raw) as List<dynamic>;
+   final List<Channel> channels = [];
+   for (final item in list) {
+     if (item is Map<String, dynamic>) {
+       final ch = Channel.fromJson(item);
+       if (ch.url.isNotEmpty) channels.add(ch);
+     }
+   }
+   return (channels: channels, epgUrl: epgUrl);
+
     } catch (_) {
       return (channels: <Channel>[], epgUrl: null);
     }
