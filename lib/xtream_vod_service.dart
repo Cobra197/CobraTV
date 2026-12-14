@@ -31,34 +31,38 @@ class XtreamVodService {
     return jsonDecode(decodedText);
   }
 
-  /// Dohvaća sve kategorije filmova (VOD)
   Future<List<VodCategory>> fetchVodCategories() async {
     final data = await _getJson(_buildApiUri('get_vod_categories'));
     if (data is! List) return [];
 
-    return data
-        .whereType>()
-        .map(VodCategory.fromJson)
-        .where((c) => c.id.isNotEmpty)
-        .toList();
+    final List<VodCategory> categories = [];
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final cat = VodCategory.fromJson(item);
+        if (cat.id.isNotEmpty) categories.add(cat);
+      }
+    }
+    return categories;
   }
 
-  /// Dohvaća listu filmova (sve ili za odabranu kategoriju)
   Future<List<VodMovie>> fetchVodStreams({String? categoryId}) async {
-    final extra = (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
-        ? {'category_id': categoryId}
-        : null;
+    final extra =
+        (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
+            ? {'category_id': categoryId}
+            : null;
     final data = await _getJson(_buildApiUri('get_vod_streams', extra));
     if (data is! List) return [];
 
-    return data
-        .whereType>()
-        .map(VodMovie.fromJson)
-        .where((m) => m.streamId.isNotEmpty)
-        .toList();
+    final List<VodMovie> movies = [];
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final movie = VodMovie.fromJson(item);
+        if (movie.streamId.isNotEmpty) movies.add(movie);
+      }
+    }
+    return movies;
   }
 
-  /// Dohvaća detalje filma (opis, glumce, trajanje, ekstenziju)
   Future<VodMovieDetail> fetchVodInfo(VodMovie movie) async {
     final data = await _getJson(
       _buildApiUri('get_vod_info', {'vod_id': movie.streamId}),
@@ -69,34 +73,38 @@ class XtreamVodService {
     return VodMovieDetail(movie: movie);
   }
 
-  /// Dohvaća sve kategorije serija
   Future<List<VodCategory>> fetchSeriesCategories() async {
     final data = await _getJson(_buildApiUri('get_series_categories'));
     if (data is! List) return [];
 
-    return data
-        .whereType>()
-        .map(VodCategory.fromJson)
-        .where((c) => c.id.isNotEmpty)
-        .toList();
+    final List<VodCategory> categories = [];
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final cat = VodCategory.fromJson(item);
+        if (cat.id.isNotEmpty) categories.add(cat);
+      }
+    }
+    return categories;
   }
 
-  /// Dohvaća listu serija (sve ili za odabranu kategoriju)
   Future<List<VodSeries>> fetchSeries({String? categoryId}) async {
-    final extra = (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
-        ? {'category_id': categoryId}
-        : null;
+    final extra =
+        (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
+            ? {'category_id': categoryId}
+            : null;
     final data = await _getJson(_buildApiUri('get_series', extra));
     if (data is! List) return [];
 
-    return data
-        .whereType>()
-        .map(VodSeries.fromJson)
-        .where((s) => s.seriesId.isNotEmpty)
-        .toList();
+    final List<VodSeries> seriesList = [];
+    for (final item in data) {
+      if (item is Map<String, dynamic>) {
+        final series = VodSeries.fromJson(item);
+        if (series.seriesId.isNotEmpty) seriesList.add(series);
+      }
+    }
+    return seriesList;
   }
 
-  /// Dohvaća sezone i epizode za odabranu seriju
   Future<VodSeriesDetail> fetchSeriesInfo(VodSeries series) async {
     final data = await _getJson(
       _buildApiUri('get_series_info', {'series_id': series.seriesId}),
