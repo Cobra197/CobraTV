@@ -229,7 +229,20 @@ class VodEpisode {
   }
 }
 
-class VodSeriesDetail {
+        if (listVal is List) {
+          final List<VodEpisode> eps = [];
+          for (final item in listVal) {
+            if (item is Map<String, dynamic>) {
+              final ep = VodEpisode.fromJson(item, fallbackSeason: sNum);
+              if (ep.id.isNotEmpty) eps.add(ep);
+            }
+          }
+          eps.sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+          if (eps.isNotEmpty) {
+            grouped[sNum] = eps;
+          }
+        }
+
   final VodSeries series;
   final List<int> seasons;
   final Map<int, List<VodEpisode>> episodesBySeason;
