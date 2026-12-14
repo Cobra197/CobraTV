@@ -907,7 +907,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Podešavanja IPTV plejera'),
+        title: const Text('Podešavanja IPTV Liste'),
         backgroundColor: const Color(0xFF0F172A),
       ),
       body: SingleChildScrollView(
@@ -920,8 +920,8 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 ElevatedButton.icon(
                   onPressed: _openQrDialog,
-                  icon: const Icon(Icons.qr_code_2, size: 24),
-                  label: const Text('Unos liste sa telefona (QR kod)'),
+                  icon: const Icon(Icons.qr_code_2, size: 30),
+                  label: const Text('Unos pomoću mobitela (QR kod)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2563EB),
                     foregroundColor: Colors.white,
