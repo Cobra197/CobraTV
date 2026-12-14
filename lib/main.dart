@@ -164,7 +164,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Kada korisnik izađe iz aplikacije (Home tipka), odmah zaustavi zvuk i video
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
@@ -220,7 +219,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _exitFullScreen() async {
     if (_isVodPlayback) {
-      // Kod filmova i serija izlazak iz cijelog ekrana u potpunosti gasi ton i video
       await _stopPlayback();
     } else {
       setState(() => _isFullScreen = false);
@@ -489,7 +487,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _isVodPlayback = false;
       if (fullScreen) _isFullScreen = true;
     });
-    // Obavezno potpuno zaustavi prethodni stream prije otvaranja novog (sprječava dupli zvuk)
     await _player.stop();
     if (reqId != _playRequestId) return;
     await _player.open(Media(channel.url), play: true);
@@ -618,7 +615,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: SafeArea(
         child: Row(
           children: [
-            // Lijeva traka: Logo, Postavke, Filmovi/Serije i Kategorije
             Container(
               width: 270,
               color: const Color(0xFF0F172A),
@@ -710,7 +706,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
 
-            // Srednji dio: Pretraga i popis kanala
             Expanded(
               flex: 5,
               child: Padding(
@@ -823,7 +818,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
 
-            // Desni dio: Pregled slike uživo (Mini Player)
             Expanded(
               flex: 5,
               child: Padding(
@@ -1302,6 +1296,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
   String _selectedCatId = 'all';
   List<VodMovie> _movies = [];
   List<VodSeries> _series = [];
+  String _searchQuery = '';
   bool _loading = true;
   String? _error;
 
@@ -1323,7 +1318,10 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
         final movies = await _service.fetchVodStreams();
         if (mounted) {
           setState(() {
-            _categories = [const VodCategory(id: 'all', name: 'Svi filmovi'), ...cats];
+            _categories = [
+              const VodCategory(id: 'all', name: 'Svi filmovi'),
+              ...cats,
+            ];
             _movies = movies;
           });
         }
@@ -1332,7 +1330,10 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
         final series = await _service.fetchSeries();
         if (mounted) {
           setState(() {
-            _categories = [const VodCategory(id: 'all', name: 'Sve serije'), ...cats];
+            _categories = [
+              const VodCategory(id: 'all', name: 'Sve serije'),
+              ...cats,
+            ];
             _series = series;
           });
         }
@@ -1365,6 +1366,191 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
     }
   }
 
+  Future<void> _openMovieDetails(VodMovie movie) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    VodMovieDetail detail = VodMovieDetail(movie: movie);
+    try {
+      detail = await _service.fetchVodInfo(movie);
+    } catch (_) {}
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        contentPadding: const EdgeInsets.all(24),
+        content: SizedBox(
+          width: 720,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 190,
+                  height: 280,
+                  child: detail.movie.posterUrl.isNotEmpty
+                      ? Image.network(
+                          detail.movie.posterUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const Icon(Icons.movie, size: 64),
+                        )
+                      : const Icon(Icons.movie, size: 64),
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        detail.movie.name,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        children: [
+                          if (detail.movie.rating.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star,
+                                    color: Colors.amber,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    detail.movie.rating,
+                                    style: const TextStyle(
+                                      color: Colors.amber,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (detail.releaseDate.isNotEmpty)
+                            Chip(label: Text(detail.releaseDate)),
+                          if (detail.duration.isNotEmpty)
+                            Chip(label: Text(detail.duration)),
+                          if (detail.genre.isNotEmpty)
+                            Chip(label: Text(detail.genre)),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      if (detail.plot.isNotEmpty) ...[
+                        const Text(
+                          'Kratak sadržaj:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF38BDF8),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          detail.plot,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.4,
+                            color: Colors.white70,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (detail.cast.isNotEmpty) ...[
+                        const Text(
+                          'Glumci:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF38BDF8),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          detail.cast,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white70,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (detail.director.isNotEmpty) ...[
+                        Text(
+                          'Redatelj: ${detail.director}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white60,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            autofocus: true,
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              Navigator.of(context).pop();
+                              widget.onPlayStream(
+                                detail.movie.buildStreamUrl(widget.config),
+                                detail.movie.name,
+                              );
+                            },
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Reproduciraj film'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF16A34A),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          OutlinedButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: const Text('Zatvori'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openSeriesEpisodes(VodSeries item) async {
     showDialog(
       context: context,
@@ -1385,31 +1571,71 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: const Color(0xFF0F172A),
-          title: Text(item.name),
+          title: Row(
+            children: [
+              Expanded(child: Text(item.name)),
+              if (item.rating.isNotEmpty) ...[
+                const Icon(Icons.star, color: Colors.amber, size: 18),
+                const SizedBox(width: 4),
+                Text(
+                  item.rating,
+                  style: const TextStyle(color: Colors.amber, fontSize: 16),
+                ),
+              ],
+            ],
+          ),
           content: SizedBox(
-            width: 520,
-            height: 400,
-            child: allEpisodes.isEmpty
-                ? const Center(child: Text('Nema dostupnih epizoda.'))
-                : ListView.builder(
-                    itemCount: allEpisodes.length,
-                    itemBuilder: (_, i) {
-                      final ep = allEpisodes[i];
-                      return ListTile(
-                        title: Text(
-                          'S${ep.seasonNumber} E${ep.episodeNumber} - ${ep.title}',
-                        ),
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          Navigator.of(context).pop();
-                          widget.onPlayStream(
-                            ep.buildStreamUrl(widget.config),
-                            '${item.name} - S${ep.seasonNumber}E${ep.episodeNumber}',
-                          );
-                        },
-                      );
-                    },
+            width: 620,
+            height: 440,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (item.plot.isNotEmpty) ...[
+                  Text(
+                    item.plot,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: Colors.white70),
                   ),
+                  const SizedBox(height: 8),
+                ],
+                if (item.cast.isNotEmpty) ...[
+                  Text(
+                    'Glumci: ${item.cast}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white60),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Expanded(
+                  child: allEpisodes.isEmpty
+                      ? const Center(child: Text('Nema dostupnih epizoda.'))
+                      : ListView.builder(
+                          itemCount: allEpisodes.length,
+                          itemBuilder: (_, i) {
+                            final ep = allEpisodes[i];
+                            return ListTile(
+                              title: Text(
+                                'S${ep.seasonNumber} E${ep.episodeNumber} - ${ep.title}',
+                              ),
+                              subtitle: ep.duration.isNotEmpty
+                                  ? Text(ep.duration)
+                                  : null,
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                Navigator.of(context).pop();
+                                widget.onPlayStream(
+                                  ep.buildStreamUrl(widget.config),
+                                  '${item.name} - S${ep.seasonNumber}E${ep.episodeNumber}',
+                                );
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1423,13 +1649,92 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
     }
   }
 
+  Widget _buildPosterWithRating({
+    required String posterUrl,
+    required String rating,
+    required IconData fallbackIcon,
+  }) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: posterUrl.isNotEmpty
+              ? Image.network(
+                  posterUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Icon(fallbackIcon, size: 48),
+                )
+              : Icon(fallbackIcon, size: 48),
+        ),
+        if (rating.isNotEmpty && rating != '0')
+          Positioned(
+            top: 6,
+            right: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.78),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.star, color: Colors.amber, size: 13),
+                  const SizedBox(width: 3),
+                  Text(
+                    rating,
+                    style: const TextStyle(
+                      color: Colors.amber,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isMovies = widget.section == VodSection.movies;
+    final q = _searchQuery.trim().toLowerCase();
+    final filteredMovies = q.isEmpty
+        ? _movies
+        : _movies.where((m) => m.name.toLowerCase().contains(q)).toList();
+    final filteredSeries = q.isEmpty
+        ? _series
+        : _series.where((s) => s.name.toLowerCase().contains(q)).toList();
+
     return Scaffold(
       appBar: AppBar(
         title: Text(isMovies ? 'Filmovi' : 'Serije'),
         backgroundColor: const Color(0xFF0F172A),
+        actions: [
+          SizedBox(
+            width: 280,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+              child: TextField(
+                decoration: InputDecoration(
+                  hintText: isMovies ? 'Pretraži filmove...' : 'Pretraži serije...',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  filled: true,
+                  fillColor: const Color(0xFF1E293B),
+                  contentPadding: EdgeInsets.zero,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onChanged: (val) => setState(() => _searchQuery = val),
+              ),
+            ),
+          ),
+        ],
       ),
       body: Row(
         children: [
@@ -1463,36 +1768,26 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 5,
-                          childAspectRatio: 0.68,
+                          childAspectRatio: 0.66,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
                         ),
-                        itemCount: isMovies ? _movies.length : _series.length,
+                        itemCount: isMovies
+                            ? filteredMovies.length
+                            : filteredSeries.length,
                         itemBuilder: (_, idx) {
                           if (isMovies) {
-                            final m = _movies[idx];
+                            final m = filteredMovies[idx];
                             return InkWell(
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                widget.onPlayStream(
-                                  m.buildStreamUrl(widget.config),
-                                  m.name,
-                                );
-                              },
+                              onTap: () => _openMovieDetails(m),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: m.posterUrl.isNotEmpty
-                                          ? Image.network(
-                                              m.posterUrl,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const Icon(Icons.movie, size: 48),
-                                            )
-                                          : const Icon(Icons.movie, size: 48),
+                                    child: _buildPosterWithRating(
+                                      posterUrl: m.posterUrl,
+                                      rating: m.rating,
+                                      fallbackIcon: Icons.movie,
                                     ),
                                   ),
                                   const SizedBox(height: 6),
@@ -1506,23 +1801,17 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                               ),
                             );
                           } else {
-                            final s = _series[idx];
+                            final s = filteredSeries[idx];
                             return InkWell(
                               onTap: () => _openSeriesEpisodes(s),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: s.posterUrl.isNotEmpty
-                                          ? Image.network(
-                                              s.posterUrl,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const Icon(Icons.tv, size: 48),
-                                            )
-                                          : const Icon(Icons.tv, size: 48),
+                                    child: _buildPosterWithRating(
+                                      posterUrl: s.posterUrl,
+                                      rating: s.rating,
+                                      fallbackIcon: Icons.tv,
                                     ),
                                   ),
                                   const SizedBox(height: 6),
