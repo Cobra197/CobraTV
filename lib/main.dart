@@ -134,7 +134,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _prefsConfigKey = 'cobratv_config_v2';
   static const String _prefsChannelsKey = 'cobratv_channels_cache_v2';
 
@@ -151,12 +151,25 @@ class _HomeScreenState extends State<HomeScreen> {
   Channel? _currentChannel;
   String? _currentStreamTitle;
   bool _isFullScreen = false;
+  bool _isVodPlayback = false;
+  int _playRequestId = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initPlayer();
     _loadSavedData();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Kada korisnik izađe iz aplikacije (Home tipka), odmah zaustavi zvuk i video
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _stopPlayback();
+    }
   }
 
   Future<void> _initPlayer() async {
@@ -170,7 +183,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (_player.platform is NativePlayer) {
       final native = _player.platform as NativePlayer;
-      // Optimizacija za Sony Android TV / MediaTek čipove (sprječava zamrzavanje slike)
       await native.setProperty('hwdec', 'mediacodec-copy');
       await native.setProperty('vd-lavc-dr', 'no');
       await native.setProperty('framedrop', 'vo');
@@ -181,13 +193,38 @@ class _HomeScreenState extends State<HomeScreen> {
       await native.setProperty('network-timeout', '15');
       await native.setProperty('reconnect', 'yes');
       await native.setProperty('reconnect-streamed', 'yes');
+      await native.setProperty('audio-stream-silence', 'no');
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _player.stop();
     _player.dispose();
     super.dispose();
+  }
+
+  Future<void> _stopPlayback() async {
+    _playRequestId++;
+    await _player.stop();
+    if (mounted) {
+      setState(() {
+        _currentChannel = null;
+        _currentStreamTitle = null;
+        _isFullScreen = false;
+        _isVodPlayback = false;
+      });
+    }
+  }
+
+  Future<void> _exitFullScreen() async {
+    if (_isVodPlayback) {
+      // Kod filmova i serija izlazak iz cijelog ekrana u potpunosti gasi ton i video
+      await _stopPlayback();
+    } else {
+      setState(() => _isFullScreen = false);
+    }
   }
 
   Future<void> _loadSavedData() async {
@@ -445,24 +482,34 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playChannel(Channel channel, {bool fullScreen = false}) async {
+    final reqId = ++_playRequestId;
     setState(() {
       _currentChannel = channel;
       _currentStreamTitle = channel.name;
+      _isVodPlayback = false;
       if (fullScreen) _isFullScreen = true;
     });
+    // Obavezno potpuno zaustavi prethodni stream prije otvaranja novog (sprječava dupli zvuk)
+    await _player.stop();
+    if (reqId != _playRequestId) return;
     await _player.open(Media(channel.url), play: true);
   }
 
   Future<void> _playVodUrl(String url, String title) async {
+    final reqId = ++_playRequestId;
     setState(() {
       _currentChannel = null;
       _currentStreamTitle = title;
+      _isVodPlayback = true;
       _isFullScreen = true;
     });
+    await _player.stop();
+    if (reqId != _playRequestId) return;
     await _player.open(Media(url), play: true);
   }
 
   void _switchChannelRelative(int delta) {
+    if (_isVodPlayback) return;
     final list = _filteredChannels;
     if (list.isEmpty || _currentChannel == null) return;
     final idx = list.indexWhere((c) => c.url == _currentChannel!.url);
@@ -510,7 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) {
-            setState(() => _isFullScreen = false);
+            _exitFullScreen();
           }
         },
         child: Scaffold(
@@ -522,7 +569,7 @@ class _HomeScreenState extends State<HomeScreen> {
               if (event is! KeyDownEvent) return;
               if (event.logicalKey == LogicalKeyboardKey.escape ||
                   event.logicalKey == LogicalKeyboardKey.goBack) {
-                setState(() => _isFullScreen = false);
+                _exitFullScreen();
               } else if (event.logicalKey == LogicalKeyboardKey.channelUp ||
                   event.logicalKey == LogicalKeyboardKey.arrowUp) {
                 _switchChannelRelative(-1);
@@ -817,13 +864,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                         ),
-                        if (_currentStreamTitle != null)
+                        if (_currentStreamTitle != null) ...[
+                          OutlinedButton.icon(
+                            onPressed: _stopPlayback,
+                            icon: const Icon(Icons.stop),
+                            label: const Text('Zaustavi'),
+                          ),
+                          const SizedBox(width: 8),
                           ElevatedButton.icon(
                             onPressed: () =>
                                 setState(() => _isFullScreen = true),
                             icon: const Icon(Icons.fullscreen),
                             label: const Text('Cijeli ekran'),
                           ),
+                        ],
                       ],
                     ),
                   ],
@@ -881,7 +935,6 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (_) => const QrConfigDialog(),
     );
     if (result != null && mounted) {
-      // Automatski spremi i odmah učitaj kanale bez spuštanja na dno ekrana
       Navigator.of(context).pop(result);
     }
   }
