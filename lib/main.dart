@@ -270,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
           : await _fetchM3uChannels(_config.m3uUrl);
 
       if (loaded.isEmpty) {
-        throw Exception('Lista ne sadrži nijedan aktivan kanal.');
+        throw Exception('Popis ne sadrži nijedan aktivan kanal.');
       }
 
       final prefs = await SharedPreferences.getInstance();
@@ -285,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = 'Greška pri učitavanju liste: $e';
+          _errorMessage = 'Pogreška pri učitavanju popisa: $e';
         });
       }
     } finally {
@@ -323,7 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
 
     if (responses[1].statusCode != 200) {
-      throw Exception('Server vratio HTTP ${responses[1].statusCode}');
+      throw Exception('Poslužitelj je vratio HTTP ${responses[1].statusCode}');
     }
 
     final Map<String, String> catNames = {};
@@ -348,7 +348,7 @@ class _HomeScreenState extends State<HomeScreen> {
       utf8.decode(responses[1].bodyBytes, allowMalformed: true),
     );
     if (decodedStreams is! List) {
-      throw Exception('Neispravan odgovor Xtream servera.');
+      throw Exception('Neispravan odgovor Xtream poslužitelja.');
     }
 
     final encodedUser = Uri.encodeComponent(user);
@@ -384,7 +384,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .get(Uri.parse(m3uUrl.trim()))
         .timeout(const Duration(seconds: 25));
     if (response.statusCode != 200) {
-      throw Exception('M3U server vratio HTTP ${response.statusCode}');
+      throw Exception('M3U poslužitelj je vratio HTTP ${response.statusCode}');
     }
 
     final text = utf8.decode(response.bodyBytes, allowMalformed: true);
@@ -663,7 +663,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
-            // Srednji dio: Pretraga i lista kanala
+            // Srednji dio: Pretraga i popis kanala
             Expanded(
               flex: 5,
               child: Padding(
@@ -690,7 +690,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(width: 10),
                         IconButton(
-                          tooltip: 'Osvježi listu',
+                          tooltip: 'Osvježi popis',
                           onPressed: () => _refreshPlaylist(silentIfCached: false),
                           icon: const Icon(Icons.refresh),
                         ),
@@ -716,7 +716,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 )
                               : visibleChannels.isEmpty
                                   ? const Center(
-                                      child: Text('Nema pronađenih kanala.'),
+                                      child: Text('Nije pronađen nijedan kanal.'),
                                     )
                                   : ListView.builder(
                                       itemCount: visibleChannels.length,
@@ -907,7 +907,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Podešavanja IPTV Liste'),
+        title: const Text('Postavke IPTV liste'),
         backgroundColor: const Color(0xFF0F172A),
       ),
       body: SingleChildScrollView(
@@ -920,8 +920,8 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 ElevatedButton.icon(
                   onPressed: _openQrDialog,
-                  icon: const Icon(Icons.qr_code_2, size: 30),
-                  label: const Text('Unos pomoću mobitela (QR kod)'),
+                  icon: const Icon(Icons.qr_code_2, size: 24),
+                  label: const Text('Unos liste s mobitela (QR kod)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2563EB),
                     foregroundColor: Colors.white,
@@ -938,7 +938,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     const SizedBox(width: 12),
                     ChoiceChip(
-                      label: const Text('M3U URL link'),
+                      label: const Text('M3U URL poveznica'),
                       selected: !_isXtream,
                       onSelected: (_) => setState(() => _isXtream = false),
                     ),
@@ -949,7 +949,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   TextField(
                     controller: _serverCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Server URL (npr. http://domena.com:8080)',
+                      labelText: 'URL poslužitelja (npr. http://domena.com:8080)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -973,7 +973,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   TextField(
                     controller: _m3uCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'M3U URL adresa liste',
+                      labelText: 'M3U URL adresa popisa',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -982,7 +982,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ElevatedButton.icon(
                   onPressed: _saveAndClose,
                   icon: const Icon(Icons.check),
-                  label: const Text('Sačuvaj i učitaj kanale'),
+                  label: const Text('Spremi i učitaj kanale'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF16A34A),
                     foregroundColor: Colors.white,
@@ -1066,7 +1066,7 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
           );
           req.response.headers.contentType = ContentType.html;
           req.response.write(
-            '<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:24px;"><h2>Poslano na CobraTV!</h2><p>Sada na TV-u pritisnite <b>Sačuvaj i učitaj kanale</b>.</p></body></html>',
+            '<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:24px;"><h2>Poslano na CobraTV!</h2><p>Sada na TV-u pritisnite <b>Spremi i učitaj kanale</b>.</p></body></html>',
           );
           await req.response.close();
           if (mounted) {
@@ -1076,7 +1076,7 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Greška lokalnog servera: $e');
+        setState(() => _error = 'Pogreška lokalnog poslužitelja: $e');
       }
     }
   }
@@ -1095,20 +1095,20 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
 </style>
 </head>
 <body>
-  <h2>CobraTV - Unos liste</h2>
+  <h2>CobraTV - Unos popisa</h2>
   <form method="POST">
-    <label>Tip izvora</label>
+    <label>Vrsta izvora</label>
     <select name="mode">
       <option value="xtream">Xtream Codes</option>
       <option value="m3u">M3U URL</option>
     </select>
-    <label>Xtream Server URL (npr. http://domena.com:8080)</label>
+    <label>Xtream URL poslužitelja (npr. http://domena.com:8080)</label>
     <input type="text" name="server" placeholder="http://...">
     <label>Korisničko ime</label>
     <input type="text" name="user">
     <label>Lozinka</label>
     <input type="text" name="pass">
-    <label>Ili M3U URL link</label>
+    <label>Ili M3U URL poveznica</label>
     <input type="text" name="m3u" placeholder="http://.../get.php?...">
     <button type="submit">Pošalji na TV</button>
   </form>
@@ -1125,7 +1125,7 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
         children: [
           const Icon(Icons.qr_code_2, color: Color(0xFF38BDF8)),
           const SizedBox(width: 10),
-          const Expanded(child: Text('Unos liste sa telefona')),
+          const Expanded(child: Text('Unos liste s mobitela')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Otkaži'),
@@ -1161,7 +1161,7 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('1. Povežite telefon na istu Wi-Fi mrežu kao i TV.'),
+                          const Text('1. Povežite mobitel na istu Wi-Fi mrežu kao i TV.'),
                           const SizedBox(height: 10),
                           const Text('2. Skenirajte QR kod ili otvorite u pregledniku:'),
                           const SizedBox(height: 8),
@@ -1249,7 +1249,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Greška: $e');
+      if (mounted) setState(() => _error = 'Pogreška: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -1270,7 +1270,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
         if (mounted) setState(() => _series = series);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Greška: $e');
+      if (mounted) setState(() => _error = 'Pogreška: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -1328,7 +1328,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Greška pri učitavanju epizoda: $e')),
+          SnackBar(content: Text('Pogreška pri učitavanju epizoda: $e')),
         );
       }
     }
