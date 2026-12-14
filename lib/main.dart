@@ -881,13 +881,8 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (_) => const QrConfigDialog(),
     );
     if (result != null && mounted) {
-      setState(() {
-        _isXtream = result.isXtream;
-        _m3uCtrl.text = result.m3uUrl;
-        _serverCtrl.text = result.xtreamServer;
-        _userCtrl.text = result.xtreamUsername;
-        _passCtrl.text = result.xtreamPassword;
-      });
+      // Automatski spremi i odmah učitaj kanale bez spuštanja na dno ekrana
+      Navigator.of(context).pop(result);
     }
   }
 
@@ -909,6 +904,20 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(
         title: const Text('Postavke IPTV liste'),
         backgroundColor: const Color(0xFF0F172A),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: ElevatedButton.icon(
+              onPressed: _saveAndClose,
+              icon: const Icon(Icons.check),
+              label: const Text('Spremi i učitaj kanale'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16A34A),
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -918,15 +927,36 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ElevatedButton.icon(
-                  onPressed: _openQrDialog,
-                  icon: const Icon(Icons.qr_code_2, size: 24),
-                  label: const Text('Unos liste s mobitela (QR kod)'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        autofocus: true,
+                        onPressed: _openQrDialog,
+                        icon: const Icon(Icons.qr_code_2, size: 24),
+                        label: const Text('Unos liste s mobitela (QR kod)'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton.icon(
+                      onPressed: _saveAndClose,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Spremi i učitaj'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 14,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -948,6 +978,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (_isXtream) ...[
                   TextField(
                     controller: _serverCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'URL poslužitelja (npr. http://domena.com:8080)',
                       border: OutlineInputBorder(),
@@ -956,6 +987,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _userCtrl,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Korisničko ime',
                       border: OutlineInputBorder(),
@@ -964,6 +996,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _passCtrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _saveAndClose(),
                     decoration: const InputDecoration(
                       labelText: 'Lozinka',
                       border: OutlineInputBorder(),
@@ -972,6 +1006,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 ] else ...[
                   TextField(
                     controller: _m3uCtrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _saveAndClose(),
                     decoration: const InputDecoration(
                       labelText: 'M3U URL adresa popisa',
                       border: OutlineInputBorder(),
@@ -1066,7 +1102,7 @@ class _QrConfigDialogState extends State<QrConfigDialog> {
           );
           req.response.headers.contentType = ContentType.html;
           req.response.write(
-            '<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:24px;"><h2>Poslano na CobraTV!</h2><p>Sada na TV-u pritisnite <b>Spremi i učitaj kanale</b>.</p></body></html>',
+            '<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:24px;"><h2>Poslano na CobraTV!</h2><p>Kanali se automatski spremaju i učitavaju na TV-u.</p></body></html>',
           );
           await req.response.close();
           if (mounted) {
