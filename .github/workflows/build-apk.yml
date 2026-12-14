@@ -1,0 +1,51 @@
+name: Build CobraTV APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Preuzmi kod iz repozitorija
+        uses: actions/checkout@v4
+
+      - name: Postavi Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Postavi Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Pripremi Android Gradle strukturu
+        run: |
+          mkdir -p /tmp/cobratv_preserve
+          cp pubspec.yaml /tmp/cobratv_preserve/
+          cp -r lib /tmp/cobratv_preserve/
+          cp -r android /tmp/cobratv_preserve/
+          flutter create --org com.cobra --project-name cobra_tv --platforms android .
+          cp /tmp/cobratv_preserve/pubspec.yaml .
+          rm -rf lib && cp -r /tmp/cobratv_preserve/lib .
+          cp -r /tmp/cobratv_preserve/android/* android/
+
+      - name: Preuzmi Flutter pakete
+        run: flutter pub get
+
+      - name: Kompajliraj Release APK
+        run: flutter build apk --release
+
+      - name: Sačuvaj gotov CobraTV APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CobraTV-AndroidTV-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
