@@ -1857,67 +1857,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        const Icon(Icons.tv, color: Color(0xFF38BDF8), size: 26),
-                        const SizedBox(width: 8),
                         Expanded(
-                          child: ShaderMask(
-                            shaderCallback: (bounds) => const LinearGradient(
-                              colors: [
-                                Color(0xFFFFFFFF),
-                                Color(0xFF7DD3FC),
-                                Color(0xFF38BDF8),
-                              ],
-                            ).createShader(bounds),
-                            child: const Text(
-                              'CobraTV',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: 'Georgia',
-                                fontStyle: FontStyle.italic,
-                                fontSize: 27,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.2,
-                                color: Colors.white,
-                                shadows: [
-                                  Shadow(
-                                    color: Color(0xFF0284C7),
-                                    blurRadius: 10,
-                                    offset: Offset(1, 2),
-                                  ),
-                                ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _TvFocusableVodPillButton(
+                                icon: Icons.movie_outlined,
+                                label: 'Filmovi',
+                                onTap: () => _openVodSection(VodSection.movies),
                               ),
+                              const SizedBox(height: 8),
+                              _TvFocusableVodPillButton(
+                                icon: Icons.video_library_outlined,
+                                label: 'Serije',
+                                onTap: () => _openVodSection(VodSection.series),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          width: 92,
+                          height: 92,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFF38BDF8),
+                              width: 2,
                             ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x660284C7),
+                                blurRadius: 12,
+                              ),
+                            ],
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Postavke',
-                          onPressed: _openSettings,
-                          style: IconButton.styleFrom(
-                            backgroundColor: const Color(0xFF2563EB),
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(Icons.settings, size: 20),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _TvFocusableVodPillButton(
-                            icon: Icons.movie_outlined,
-                            label: 'Filmovi',
-                            onTap: () => _openVodSection(VodSection.movies),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _TvFocusableVodPillButton(
-                            icon: Icons.video_library_outlined,
-                            label: 'Serije',
-                            onTap: () => _openVodSection(VodSection.series),
+                          child: ClipOval(
+                            child: Image.asset(
+                              'assets/app_logo.jpg',
+                              fit: BoxFit.cover,
+                            ),
                           ),
                         ),
                       ],
@@ -1958,13 +1939,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _cycleSortMode,
-                              icon: const Icon(Icons.sort, size: 18),
-                              label: Text(
-                                _sortModeLabel,
-                                style: const TextStyle(fontSize: 13),
-                              ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.tv, color: Color(0xFF38BDF8), size: 26),
+                                const SizedBox(width: 8),
+                                ShaderMask(
+                                  shaderCallback: (bounds) => const LinearGradient(
+                                    colors: [
+                                      Color(0xFFFFFFFF),
+                                      Color(0xFF7DD3FC),
+                                      Color(0xFF38BDF8),
+                                    ],
+                                  ).createShader(bounds),
+                                  child: const Text(
+                                    'CobraTV',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'Georgia',
+                                      fontStyle: FontStyle.italic,
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 1.2,
+                                      color: Colors.white,
+                                      shadows: [
+                                        Shadow(
+                                          color: Color(0xFF0284C7),
+                                          blurRadius: 10,
+                                          offset: Offset(1, 2),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           if (_editChannelsMode) ...[
@@ -2079,33 +2087,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Tražilica kanala na samom vrhu desne trećine ekrana (zahtjev #7)
+                      // Postavke ispred tražilice + aktivacija unosa tek nakon klika
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
+                          IconButton(
+                            tooltip: 'Postavke',
+                            onPressed: _openSettings,
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xFF2563EB),
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.settings, size: 20),
+                          ),
+                          const SizedBox(width: 10),
                           SizedBox(
-                            width: 280,
+                            width: 260,
                             height: 44,
-                            child: TextField(
-                              decoration: InputDecoration(
-                                hintText: 'Traži kanal...',
-                                prefixIcon: const Icon(Icons.search, size: 20),
-                                suffixIcon: _searchQuery.isNotEmpty
-                                    ? IconButton(
-                                        icon: const Icon(Icons.clear, size: 18),
-                                        onPressed: () =>
-                                            setState(() => _searchQuery = ''),
-                                      )
-                                    : null,
-                                filled: true,
-                                fillColor: const Color(0xFF1E293B),
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
+                            child: _ClickToSearchField(
+                              query: _searchQuery,
                               onChanged: (val) =>
                                   setState(() => _searchQuery = val),
                             ),
@@ -4212,6 +4212,128 @@ class _TvFocusableVodPosterCardState extends State<_TvFocusableVodPosterCard> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _ClickToSearchField extends StatefulWidget {
+  final String query;
+  final ValueChanged<String> onChanged;
+
+  const _ClickToSearchField({
+    required this.query,
+    required this.onChanged,
+  });
+
+  @override
+  State<_ClickToSearchField> createState() => _ClickToSearchFieldState();
+}
+
+class _ClickToSearchFieldState extends State<_ClickToSearchField> {
+  bool _editing = false;
+  late final TextEditingController _ctrl;
+  final FocusNode _textFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.query);
+    _textFocus.addListener(() {
+      if (!_textFocus.hasFocus && _editing && mounted) {
+        setState(() => _editing = false);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ClickToSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.query != _ctrl.text && !_editing) {
+      _ctrl.text = widget.query;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _textFocus.dispose();
+    super.dispose();
+  }
+
+  void _activateInput() {
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _textFocus.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_editing) {
+      return TextField(
+        controller: _ctrl,
+        focusNode: _textFocus,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => setState(() => _editing = false),
+        decoration: InputDecoration(
+          hintText: 'Traži kanal...',
+          prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF38BDF8)),
+          suffixIcon: IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {
+              _ctrl.clear();
+              widget.onChanged('');
+              setState(() => _editing = false);
+            },
+          ),
+          filled: true,
+          fillColor: const Color(0xFF1E293B),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFF38BDF8), width: 1.5),
+          ),
+        ),
+        onChanged: widget.onChanged,
+      );
+    }
+
+    return InkWell(
+      onTap: _activateInput,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E293B),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.search, size: 20, color: Colors.white70),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                widget.query.isEmpty ? 'Traži kanal...' : widget.query,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: widget.query.isEmpty ? Colors.white54 : Colors.white,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            if (widget.query.isNotEmpty)
+              GestureDetector(
+                onTap: () {
+                  _ctrl.clear();
+                  widget.onChanged('');
+                },
+                child: const Icon(Icons.clear, size: 18, color: Colors.white70),
+              ),
+          ],
         ),
       ),
     );
