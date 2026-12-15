@@ -180,6 +180,22 @@ enum ChannelSortMode {
   za,
 }
 
+class GroupManagementResult {
+  final List<String> groupOrder;
+  final Map<String, String> groupAliases;
+  final List<String> customGroups;
+  final Set<String> hiddenGroups;
+  final bool enableChannelReorder;
+
+  const GroupManagementResult({
+    required this.groupOrder,
+    required this.groupAliases,
+    required this.customGroups,
+    required this.hiddenGroups,
+    required this.enableChannelReorder,
+  });
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -192,31 +208,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String _prefsChannelsKey = 'cobratv_channels_cache_v3';
   static const String _prefsGroupOrderKey = 'cobratv_group_order_v1';
   static const String _prefsGroupAliasesKey = 'cobratv_group_aliases_v1';
+  static const String _prefsCustomGroupsKey = 'cobratv_custom_groups_v1';
+  static const String _prefsCustomGroupMembersKey = 'cobratv_custom_group_members_v1';
+  static const String _prefsHiddenGroupsKey = 'cobratv_hidden_groups_v1';
   static const String _prefsChannelOrderKey = 'cobratv_channel_order_v1';
   static const String _prefsSortModeKey = 'cobratv_sort_mode_v1';
 
   IptvSourceConfig _config = const IptvSourceConfig();
   List<Channel> _allChannels = [];
-  List<String> _categories = ['Svi kanali'];
+  List<String> _allDiscoveredGroups = [];
+  List<String> _visibleCategories = ['Svi kanali'];
   String _selectedCategory = 'Svi kanali';
   String _searchQuery = '';
   bool _isLoading = false;
   String? _errorMessage;
 
+  // Prilagođeni redoslijed, preimenovanja, vlastite grupe i sakrivene grupe
   List<String> _customGroupOrder = [];
   Map<String, String> _groupAliases = {};
+  List<String> _customGroups = [];
+  Map<String, List<String>> _customGroupMembers = {};
+  Set<String> _hiddenGroups = {};
   Map<String, List<String>> _customChannelOrder = {};
   ChannelSortMode _sortMode = ChannelSortMode.custom;
-  bool _editGroupsMode = false;
   bool _editChannelsMode = false;
 
+  // EPG podaci (keš za listu kanala i aktivni kanal)
   final Map<String, ShortEpgInfo> _epgCache = {};
+  final Set<String> _epgInFlight = {};
   ShortEpgInfo _currentEpg = const ShortEpgInfo();
 
   bool _showOsdOverlay = false;
   Timer? _osdTimer;
-
-  // Dugi pritisak OK tipke u cijelom ekranu
   DateTime? _okKeyDownTime;
 
   late final Player _player;
@@ -364,6 +387,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     _customGroupOrder = prefs.getStringList(_prefsGroupOrderKey) ?? [];
+    _customGroups = prefs.getStringList(_prefsCustomGroupsKey) ?? [];
+    _hiddenGroups = (prefs.getStringList(_prefsHiddenGroupsKey) ?? []).toSet();
 
     final rawAliases = prefs.getString(_prefsGroupAliasesKey);
     if (rawAliases != null && rawAliases.isNotEmpty) {
@@ -372,6 +397,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (decoded is Map) {
           _groupAliases = decoded.map(
             (k, v) => MapEntry(k.toString(), v.toString()),
+          );
+        }
+      } catch (_) {}
+    }
+
+    final rawMembers = prefs.getString(_prefsCustomGroupMembersKey);
+    if (rawMembers != null && rawMembers.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawMembers);
+        if (decoded is Map) {
+          _customGroupMembers = decoded.map(
+            (k, v) => MapEntry(
+              k.toString(),
+              (v is List) ? v.map((e) => e.toString()).toList() : <String>[],
+            ),
           );
         }
       } catch (_) {}
@@ -431,7 +471,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _persistCustomizations() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_prefsGroupOrderKey, _customGroupOrder);
+    await prefs.setStringList(_prefsCustomGroupsKey, _customGroups);
+    await prefs.setStringList(_prefsHiddenGroupsKey, _hiddenGroups.toList());
     await prefs.setString(_prefsGroupAliasesKey, jsonEncode(_groupAliases));
+    await prefs.setString(
+      _prefsCustomGroupMembersKey,
+      jsonEncode(_customGroupMembers),
+    );
     await prefs.setString(
       _prefsChannelOrderKey,
       jsonEncode(_customChannelOrder),
@@ -452,86 +498,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return rawGroup;
   }
 
-  void _applyChannels(List<Channel> channels) {
-    final Set<String> discovered = {};
+  bool _isCustomGroup(String groupId) => _customGroups.contains(groupId);
+
+  List<String> _computeAllGroupsOrdered(List<Channel> channels) {
+    final Set<String> discovered = {..._customGroups};
     for (final ch in channels) {
       if (ch.group.isNotEmpty) {
         discovered.add(ch.group);
       }
     }
 
-    final List<String> orderedGroups = ['Svi kanali'];
+    final List<String> ordered = [];
     for (final g in _customGroupOrder) {
       if (g != 'Svi kanali' && discovered.contains(g)) {
-        orderedGroups.add(g);
+        ordered.add(g);
       }
     }
     for (final g in discovered) {
-      if (!orderedGroups.contains(g)) {
-        orderedGroups.add(g);
+      if (!ordered.contains(g)) {
+        ordered.add(g);
       }
     }
+    return ordered;
+  }
+
+  void _applyChannels(List<Channel> channels) {
+    final allOrdered = _computeAllGroupsOrdered(channels);
+    final visible = [
+      'Svi kanali',
+      ...allOrdered.where((g) => !_hiddenGroups.contains(g)),
+    ];
 
     setState(() {
       _allChannels = channels;
-      _categories = orderedGroups;
-      if (!_categories.contains(_selectedCategory)) {
+      _allDiscoveredGroups = allOrdered;
+      _visibleCategories = visible;
+      if (!_visibleCategories.contains(_selectedCategory)) {
         _selectedCategory = 'Svi kanali';
       }
       _errorMessage = null;
     });
-  }
-
-  Future<void> _moveGroup(int index, int delta) async {
-    if (index <= 0) return;
-    final target = index + delta;
-    if (target <= 0 || target >= _categories.length) return;
-
-    setState(() {
-      final item = _categories.removeAt(index);
-      _categories.insert(target, item);
-      _customGroupOrder = _categories.where((g) => g != 'Svi kanali').toList();
-    });
-    await _persistCustomizations();
-  }
-
-  Future<void> _renameGroupDialog(String rawGroup) async {
-    if (rawGroup == 'Svi kanali') return;
-    final ctrl = TextEditingController(text: _displayGroupName(rawGroup));
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0F172A),
-        title: const Text('Preimenuj grupu'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Novi naziv grupe',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (val) => Navigator.of(ctx).pop(val.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Odustani'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Spremi'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-
-    if (newName != null && newName.isNotEmpty) {
-      setState(() {
-        _groupAliases[rawGroup] = newName;
-      });
-      await _persistCustomizations();
-    }
   }
 
   Future<void> _moveChannelInCurrentGroup(Channel channel, int delta) async {
@@ -549,8 +555,99 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _sortMode = ChannelSortMode.custom;
       _customChannelOrder[_selectedCategory] =
           reordered.map((c) => c.url).toList();
+      if (_isCustomGroup(_selectedCategory)) {
+        _customGroupMembers[_selectedCategory] =
+            reordered.map((c) => c.url).toList();
+      }
     });
     await _persistCustomizations();
+  }
+
+  Future<void> _assignChannelToCustomGroupsDialog(Channel channel) async {
+    if (_customGroups.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Najprije u Postavkama → Upravljanje grupama dodajte vlastitu grupu.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final selectedSet = <String>{};
+    for (final g in _customGroups) {
+      if ((_customGroupMembers[g] ?? []).contains(channel.url)) {
+        selectedSet.add(g);
+      }
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF0F172A),
+          title: Text(
+            'Dodaj "${channel.name}" u grupu',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: _customGroups.map((g) {
+                final checked = selectedSet.contains(g);
+                return CheckboxListTile(
+                  value: checked,
+                  activeColor: const Color(0xFF2563EB),
+                  title: Text(_displayGroupName(g)),
+                  onChanged: (val) {
+                    setDialogState(() {
+                      if (val == true) {
+                        selectedSet.add(g);
+                      } else {
+                        selectedSet.remove(g);
+                      }
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Odustani'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Spremi'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      setState(() {
+        for (final g in _customGroups) {
+          final list = List<String>.from(_customGroupMembers[g] ?? []);
+          if (selectedSet.contains(g)) {
+            if (!list.contains(channel.url)) list.add(channel.url);
+          } else {
+            list.remove(channel.url);
+          }
+          _customGroupMembers[g] = list;
+        }
+      });
+      await _persistCustomizations();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Raspored kanala u grupama je spremljen.')),
+        );
+      }
+    }
   }
 
   void _cycleSortMode() {
@@ -732,7 +829,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         item['end'],
       );
       if (startUtc == null || endUtc == null) continue;
-      // Uključi emisije iz zadnjih 48 sati do trenutne emisije
       if (startUtc.isBefore(cutoffUtc) || startUtc.isAfter(nowUtc)) continue;
 
       final title = _decodeBase64Safe(item['title']?.toString() ?? '');
@@ -749,23 +845,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
 
-    // Najnovije emisije prve (od trenutne prema 2 dana unatrag)
     entries.sort((a, b) => b.startUtc.compareTo(a.startUtc));
     return entries;
   }
 
-  Future<void> _loadShortEpgForChannel(Channel channel) async {
+  Future<ShortEpgInfo?> _fetchShortEpgFromApi(Channel channel) async {
     if (!_config.isXtream || !_config.isConfigured || channel.id.isEmpty) {
-      setState(() => _currentEpg = const ShortEpgInfo());
-      return;
+      return null;
     }
-
-    final cached = _epgCache[channel.id];
-    if (cached != null) {
-      setState(() => _currentEpg = cached);
-    } else {
-      setState(() => _currentEpg = const ShortEpgInfo());
-    }
+    if (_epgInFlight.contains(channel.id)) return _epgCache[channel.id];
+    _epgInFlight.add(channel.id);
 
     try {
       final server = _config.xtreamServer.trim().replaceAll(RegExp(r'/+$'), '');
@@ -780,14 +869,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
 
       final res = await http.get(uri).timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) return;
+      if (res.statusCode != 200) return null;
 
       final decoded = jsonDecode(
         utf8.decode(res.bodyBytes, allowMalformed: true),
       );
-      if (decoded is! Map<String, dynamic>) return;
+      if (decoded is! Map<String, dynamic>) return null;
       final listings = decoded['epg_listings'];
-      if (listings is! List || listings.isEmpty) return;
+      if (listings is! List || listings.isEmpty) {
+        const emptyInfo = ShortEpgInfo();
+        _epgCache[channel.id] = emptyInfo;
+        return emptyInfo;
+      }
 
       final nowUtc = DateTime.now().toUtc();
       Map<String, dynamic>? currentItem;
@@ -874,10 +967,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
       _epgCache[channel.id] = info;
 
-      if (mounted && _currentChannel?.id == channel.id) {
-        setState(() => _currentEpg = info);
+      if (mounted) {
+        setState(() {
+          if (_currentChannel?.id == channel.id) {
+            _currentEpg = info;
+          }
+        });
       }
-    } catch (_) {}
+      return info;
+    } catch (_) {
+      return null;
+    } finally {
+      _epgInFlight.remove(channel.id);
+    }
+  }
+
+  Future<void> _loadShortEpgForChannel(Channel channel) async {
+    if (!_config.isXtream || !_config.isConfigured || channel.id.isEmpty) {
+      setState(() => _currentEpg = const ShortEpgInfo());
+      return;
+    }
+
+    final cached = _epgCache[channel.id];
+    if (cached != null) {
+      setState(() => _currentEpg = cached);
+    } else {
+      setState(() => _currentEpg = const ShortEpgInfo());
+    }
+
+    await _fetchShortEpgFromApi(channel);
   }
 
   Future<void> _openChannelCatchupDialog(Channel channel) async {
@@ -915,7 +1033,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     Navigator.of(context).pop();
 
-    // Trenutna emisija (ako postoji na vrhu liste)
     final nowUtc = DateTime.now().toUtc();
     EpgProgramEntry? runningNow;
     for (final entry in archiveItems) {
@@ -1143,7 +1260,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             logo: logo,
             url: url,
             hasArchive: hasArchive,
-            archiveDays: tvArchiveDuration > 0 ? tvArchiveDuration : (hasArchive ? 2 : 0),
+            archiveDays:
+                tvArchiveDuration > 0 ? tvArchiveDuration : (hasArchive ? 2 : 0),
           ),
         );
       }
@@ -1206,10 +1324,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   List<Channel> get _filteredChannels {
     final q = _searchQuery.trim().toLowerCase();
+    final isCustom = _isCustomGroup(_selectedCategory);
+    final customUrls = isCustom
+        ? (_customGroupMembers[_selectedCategory] ?? const <String>[])
+        : const <String>[];
+
     List<Channel> result = _allChannels.where((ch) {
-      final matchesCat =
-          _selectedCategory == 'Svi kanali' || ch.group == _selectedCategory;
-      if (!matchesCat) return false;
+      // Ako je grupa skrivena, ne prikazuj njezine kanale ni pod 'Svi kanali'
+      if (_selectedCategory == 'Svi kanali' && _hiddenGroups.contains(ch.group)) {
+        return false;
+      }
+
+      if (isCustom) {
+        if (!customUrls.contains(ch.url)) return false;
+      } else if (_selectedCategory != 'Svi kanali' &&
+          ch.group != _selectedCategory) {
+        return false;
+      }
+
       if (q.isEmpty) return true;
       return ch.name.toLowerCase().contains(q) ||
           _displayGroupName(ch.group).toLowerCase().contains(q);
@@ -1220,7 +1352,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (_sortMode == ChannelSortMode.za) {
       result.sort((a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()));
     } else {
-      final savedUrls = _customChannelOrder[_selectedCategory];
+      final savedUrls = _customChannelOrder[_selectedCategory] ??
+          (isCustom ? customUrls : null);
       if (savedUrls != null && savedUrls.isNotEmpty) {
         final Map<String, int> rank = {};
         for (int i = 0; i < savedUrls.length; i++) {
@@ -1291,13 +1424,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openSettings() async {
-    final updated = await Navigator.of(context).push<IptvSourceConfig>(
+    final result = await Navigator.of(context).push<SettingsPageOutcome>(
       MaterialPageRoute(
-        builder: (_) => SettingsPage(initialConfig: _config),
+        builder: (_) => SettingsPage(
+          initialConfig: _config,
+          allGroups: _allDiscoveredGroups,
+          groupAliases: Map<String, String>.from(_groupAliases),
+          customGroups: List<String>.from(_customGroups),
+          hiddenGroups: Set<String>.from(_hiddenGroups),
+          editChannelsMode: _editChannelsMode,
+        ),
       ),
     );
-    if (updated != null) {
-      await _saveConfig(updated);
+    if (result != null) {
+      setState(() {
+        _customGroupOrder = result.groupManagement.groupOrder;
+        _groupAliases = result.groupManagement.groupAliases;
+        _customGroups = result.groupManagement.customGroups;
+        _hiddenGroups = result.groupManagement.hiddenGroups;
+        _editChannelsMode = result.groupManagement.enableChannelReorder;
+        // Očisti članove obrisanih vlastitih grupa
+        _customGroupMembers.removeWhere((key, _) => !_customGroups.contains(key));
+      });
+      await _persistCustomizations();
+
+      if (result.configChanged) {
+        await _saveConfig(result.config);
+      } else {
+        _applyChannels(_allChannels);
+      }
     }
   }
 
@@ -1581,9 +1736,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         body: SafeArea(
           child: Row(
             children: [
-              // 1. STUPAC: Logo, Postavke, Filmovi/Serije i Grupe kanala
+              // 1. STUPAC: Logo, Postavke, Filmovi/Serije i Grupe kanala (rasterećen)
               Container(
-                width: 290,
+                width: 280,
                 color: const Color(0xFF0F172A),
                 padding: const EdgeInsets.all(14),
                 child: Column(
@@ -1636,43 +1791,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Text(
-                          'GRUPE KANALA',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white60,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _editGroupsMode = !_editGroupsMode),
-                          icon: Icon(
-                            _editGroupsMode ? Icons.check : Icons.edit,
-                            size: 15,
-                            color: const Color(0xFF38BDF8),
-                          ),
-                          label: Text(
-                            _editGroupsMode ? 'Gotovo' : 'Uredi grupe',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF38BDF8),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 12),
                     Expanded(
                       child: ListView.builder(
-                        itemCount: _categories.length,
+                        itemCount: _visibleCategories.length,
                         itemBuilder: (context, index) {
-                          final rawCat = _categories[index];
+                          final rawCat = _visibleCategories[index];
                           final displayCat = _displayGroupName(rawCat);
                           final selected = rawCat == _selectedCategory;
 
@@ -1681,13 +1805,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             child: _TvFocusableGroupTile(
                               title: displayCat,
                               selected: selected,
-                              editMode: _editGroupsMode && rawCat != 'Svi kanali',
-                              canMoveUp: index > 1,
-                              canMoveDown: index > 0 && index < _categories.length - 1,
-                              onTap: () => setState(() => _selectedCategory = rawCat),
-                              onMoveUp: () => _moveGroup(index, -1),
-                              onMoveDown: () => _moveGroup(index, 1),
-                              onRename: () => _renameGroupDialog(rawCat),
+                              isCustom: _isCustomGroup(rawCat),
+                              onTap: () =>
+                                  setState(() => _selectedCategory = rawCat),
                             ),
                           );
                         },
@@ -1697,7 +1817,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
 
-              // 2. STUPAC: Pretraga, Sortiranje kanala i Popis kanala
+              // 2. STUPAC: Pretraga, Sortiranje kanala i Popis kanala s trenutnim EPG-om
               Expanded(
                 flex: 5,
                 child: Padding(
@@ -1731,17 +1851,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'Poredaj kanale ručno',
-                            color: _editChannelsMode
-                                ? const Color(0xFF38BDF8)
-                                : Colors.white70,
-                            onPressed: () => setState(
-                              () => _editChannelsMode = !_editChannelsMode,
+                          if (_editChannelsMode) ...[
+                            const SizedBox(width: 6),
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  setState(() => _editChannelsMode = false),
+                              icon: const Icon(Icons.check, size: 16),
+                              label: const Text('Gotovo'),
                             ),
-                            icon: const Icon(Icons.swap_vert),
-                          ),
+                          ],
+                          const SizedBox(width: 4),
                           IconButton(
                             tooltip: 'Osvježi popis',
                             onPressed: () =>
@@ -1778,12 +1897,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           final ch = visibleChannels[index];
                                           final isPlaying =
                                               _currentChannel?.url == ch.url;
+
+                                          // Automatsko dohvaćanje EPG-a za vidljive kanale u listi
+                                          if (_config.isXtream &&
+                                              !_epgCache.containsKey(ch.id) &&
+                                              !_epgInFlight.contains(ch.id)) {
+                                            Future.microtask(
+                                              () => _fetchShortEpgFromApi(ch),
+                                            );
+                                          }
+
+                                          final epg = _epgCache[ch.id];
+                                          final epgLine = (epg != null &&
+                                                  epg.nowTitle.isNotEmpty)
+                                              ? (epg.nowTimeRange.isNotEmpty
+                                                  ? '${epg.nowTimeRange} • ${epg.nowTitle}'
+                                                  : epg.nowTitle)
+                                              : 'EPG nije dostupan';
+
                                           return _TvFocusableChannelCard(
                                             channel: ch,
-                                            groupLabel: _displayGroupName(ch.group),
+                                            epgSubtitle: epgLine,
+                                            hasEpgData: epg != null &&
+                                                epg.nowTitle.isNotEmpty,
                                             isPlaying: isPlaying,
                                             editMode: _editChannelsMode &&
                                                 _searchQuery.trim().isEmpty,
+                                            hasCustomGroups:
+                                                _customGroups.isNotEmpty,
                                             canMoveUp: index > 0,
                                             canMoveDown:
                                                 index < visibleChannels.length - 1,
@@ -1799,6 +1940,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                             },
                                             onLongPress: () =>
                                                 _openChannelCatchupDialog(ch),
+                                            onAssignGroup: () =>
+                                                _assignChannelToCustomGroupsDialog(
+                                              ch,
+                                            ),
                                             onFullScreen: () => _playChannel(
                                               ch,
                                               fullScreen: true,
@@ -1952,24 +2097,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 class _TvFocusableGroupTile extends StatefulWidget {
   final String title;
   final bool selected;
-  final bool editMode;
-  final bool canMoveUp;
-  final bool canMoveDown;
+  final bool isCustom;
   final VoidCallback onTap;
-  final VoidCallback onMoveUp;
-  final VoidCallback onMoveDown;
-  final VoidCallback onRename;
 
   const _TvFocusableGroupTile({
     required this.title,
     required this.selected,
-    required this.editMode,
-    required this.canMoveUp,
-    required this.canMoveDown,
+    this.isCustom = false,
     required this.onTap,
-    required this.onMoveUp,
-    required this.onMoveDown,
-    required this.onRename,
   });
 
   @override
@@ -1982,9 +2117,9 @@ class _TvFocusableGroupTileState extends State<_TvFocusableGroupTile> {
   @override
   Widget build(BuildContext context) {
     final bgColor = _focused
-        ? const Color(0xFF2563EB)
+        ? const Color(0xFF3B82F6)
         : widget.selected
-            ? const Color(0xFF1E3A8A)
+            ? const Color(0xFF1D4ED8)
             : const Color(0xFF1E293B).withValues(alpha: 0.45);
 
     return Focus(
@@ -2008,7 +2143,7 @@ class _TvFocusableGroupTileState extends State<_TvFocusableGroupTile> {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: _focused
-                  ? const Color(0xFF38BDF8)
+                  ? const Color(0xFF7DD3FC)
                   : widget.selected
                       ? const Color(0xFF60A5FA)
                       : Colors.transparent,
@@ -2018,7 +2153,10 @@ class _TvFocusableGroupTileState extends State<_TvFocusableGroupTile> {
           child: Row(
             children: [
               if (widget.selected) ...[
-                const Icon(Icons.play_arrow, size: 16, color: Color(0xFF38BDF8)),
+                const Icon(Icons.play_arrow, size: 16, color: Color(0xFF7DD3FC)),
+                const SizedBox(width: 6),
+              ] else if (widget.isCustom) ...[
+                const Icon(Icons.folder_special, size: 15, color: Colors.amber),
                 const SizedBox(width: 6),
               ],
               Expanded(
@@ -2035,41 +2173,6 @@ class _TvFocusableGroupTileState extends State<_TvFocusableGroupTile> {
                   ),
                 ),
               ),
-              if (widget.editMode) ...[
-                InkWell(
-                  onTap: widget.canMoveUp ? widget.onMoveUp : null,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.arrow_upward,
-                      size: 16,
-                      color: widget.canMoveUp ? Colors.white : Colors.white24,
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: widget.canMoveDown ? widget.onMoveDown : null,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.arrow_downward,
-                      size: 16,
-                      color: widget.canMoveDown ? Colors.white : Colors.white24,
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: widget.onRename,
-                  child: const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.edit,
-                      size: 16,
-                      color: Color(0xFF38BDF8),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -2080,26 +2183,32 @@ class _TvFocusableGroupTileState extends State<_TvFocusableGroupTile> {
 
 class _TvFocusableChannelCard extends StatefulWidget {
   final Channel channel;
-  final String groupLabel;
+  final String epgSubtitle;
+  final bool hasEpgData;
   final bool isPlaying;
   final bool editMode;
+  final bool hasCustomGroups;
   final bool canMoveUp;
   final bool canMoveDown;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback onAssignGroup;
   final VoidCallback onFullScreen;
   final VoidCallback onMoveUp;
   final VoidCallback onMoveDown;
 
   const _TvFocusableChannelCard({
     required this.channel,
-    required this.groupLabel,
+    required this.epgSubtitle,
+    required this.hasEpgData,
     required this.isPlaying,
     required this.editMode,
+    required this.hasCustomGroups,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.onTap,
     required this.onLongPress,
+    required this.onAssignGroup,
     required this.onFullScreen,
     required this.onMoveUp,
     required this.onMoveDown,
@@ -2121,142 +2230,190 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
             ? const Color(0xFF1D4ED8)
             : const Color(0xFF111827);
 
-    return Focus(
-      onFocusChange: (hasFocus) => setState(() => _focused = hasFocus),
-      onKeyEvent: (_, event) {
-        if (event.logicalKey == LogicalKeyboardKey.select ||
-            event.logicalKey == LogicalKeyboardKey.enter) {
-          if (event is KeyDownEvent) {
-            _keyDownAt ??= DateTime.now();
-          } else if (event is KeyUpEvent) {
-            final down = _keyDownAt;
-            _keyDownAt = null;
-            final heldMs = down == null
-                ? 0
-                : DateTime.now().difference(down).inMilliseconds;
-            if (heldMs >= 550) {
-              widget.onLongPress();
-            } else {
-              widget.onTap();
-            }
-          }
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: _focused ? const Color(0xFF38BDF8) : Colors.transparent,
-              width: 2,
-            ),
-          ),
-          child: Row(
-            children: [
-              widget.channel.logo.isNotEmpty
-                  ? Image.network(
-                      widget.channel.logo,
-                      width: 38,
-                      height: 38,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(Icons.live_tv),
-                    )
-                  : const Icon(Icons.live_tv),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            widget.channel.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: _focused ? const Color(0xFF38BDF8) : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Focus(
+              onFocusChange: (hasFocus) => setState(() => _focused = hasFocus),
+              onKeyEvent: (_, event) {
+                if (event.logicalKey == LogicalKeyboardKey.select ||
+                    event.logicalKey == LogicalKeyboardKey.enter) {
+                  if (event is KeyDownEvent) {
+                    _keyDownAt ??= DateTime.now();
+                  } else if (event is KeyUpEvent) {
+                    final down = _keyDownAt;
+                    _keyDownAt = null;
+                    final heldMs = down == null
+                        ? 0
+                        : DateTime.now().difference(down).inMilliseconds;
+                    if (heldMs >= 550) {
+                      widget.onLongPress();
+                    } else {
+                      widget.onTap();
+                    }
+                  }
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: GestureDetector(
+                onTap: widget.onTap,
+                onLongPress: widget.onLongPress,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    children: [
+                      widget.channel.logo.isNotEmpty
+                          ? Image.network(
+                              widget.channel.logo,
+                              width: 38,
+                              height: 38,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.live_tv),
+                            )
+                          : const Icon(Icons.live_tv),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    widget.channel.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                if (widget.channel.hasArchive) ...[
+                                  const SizedBox(width: 6),
+                                  const Icon(
+                                    Icons.history,
+                                    size: 16,
+                                    color: Color(0xFF38BDF8),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.epgSubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: widget.hasEpgData
+                                    ? const Color(0xFF7DD3FC)
+                                    : Colors.white38,
+                              ),
+                            ),
+                          ],
                         ),
-                        if (widget.channel.hasArchive) ...[
-                          const SizedBox(width: 6),
-                          const Tooltip(
-                            message: 'Podržava vraćanje programa (dugi OK)',
-                            child: Icon(
-                              Icons.history,
-                              size: 16,
-                              color: Color(0xFF38BDF8),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Text(
-                      widget.groupLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white60,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-              if (widget.editMode) ...[
-                IconButton(
-                  icon: Icon(
-                    Icons.arrow_upward,
-                    size: 18,
-                    color: widget.canMoveUp ? Colors.white : Colors.white24,
-                  ),
-                  onPressed: widget.canMoveUp ? widget.onMoveUp : null,
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.arrow_downward,
-                    size: 18,
-                    color: widget.canMoveDown ? Colors.white : Colors.white24,
-                  ),
-                  onPressed: widget.canMoveDown ? widget.onMoveDown : null,
-                ),
-              ] else ...[
-                if (widget.channel.hasArchive)
-                  IconButton(
-                    tooltip: 'Arhiva / Vrati na početak',
-                    icon: const Icon(
-                      Icons.history,
-                      size: 20,
-                      color: Color(0xFF38BDF8),
-                    ),
-                    onPressed: widget.onLongPress,
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.fullscreen),
-                  onPressed: widget.onFullScreen,
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+          if (widget.editMode) ...[
+            IconButton(
+              tooltip: 'Pomakni gore',
+              icon: Icon(
+                Icons.arrow_upward,
+                size: 19,
+                color: widget.canMoveUp ? Colors.white : Colors.white24,
+              ),
+              onPressed: widget.canMoveUp ? widget.onMoveUp : null,
+            ),
+            IconButton(
+              tooltip: 'Pomakni dolje',
+              icon: Icon(
+                Icons.arrow_downward,
+                size: 19,
+                color: widget.canMoveDown ? Colors.white : Colors.white24,
+              ),
+              onPressed: widget.canMoveDown ? widget.onMoveDown : null,
+            ),
+          ],
+          if (widget.hasCustomGroups)
+            IconButton(
+              tooltip: 'Dodaj u moju grupu',
+              icon: const Icon(
+                Icons.create_new_folder_outlined,
+                size: 19,
+                color: Colors.amber,
+              ),
+              onPressed: widget.onAssignGroup,
+            ),
+          if (!widget.editMode && widget.channel.hasArchive)
+            IconButton(
+              tooltip: 'Arhiva / Vrati na početak',
+              icon: const Icon(
+                Icons.history,
+                size: 19,
+                color: Color(0xFF38BDF8),
+              ),
+              onPressed: widget.onLongPress,
+            ),
+          if (!widget.editMode)
+            IconButton(
+              tooltip: 'Cijeli ekran',
+              icon: const Icon(Icons.fullscreen),
+              onPressed: widget.onFullScreen,
+            ),
+        ],
       ),
     );
   }
 }
 
+class SettingsPageOutcome {
+  final IptvSourceConfig config;
+  final bool configChanged;
+  final GroupManagementResult groupManagement;
+
+  const SettingsPageOutcome({
+    required this.config,
+    required this.configChanged,
+    required this.groupManagement,
+  });
+}
+
 class SettingsPage extends StatefulWidget {
   final IptvSourceConfig initialConfig;
+  final List<String> allGroups;
+  final Map<String, String> groupAliases;
+  final List<String> customGroups;
+  final Set<String> hiddenGroups;
+  final bool editChannelsMode;
 
-  const SettingsPage({super.key, required this.initialConfig});
+  const SettingsPage({
+    super.key,
+    required this.initialConfig,
+    required this.allGroups,
+    required this.groupAliases,
+    required this.customGroups,
+    required this.hiddenGroups,
+    required this.editChannelsMode,
+  });
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -2270,6 +2427,12 @@ class _SettingsPageState extends State<SettingsPage> {
   late TextEditingController _passCtrl;
   late int _epgOffset;
 
+  late List<String> _orderedGroups;
+  late Map<String, String> _aliases;
+  late List<String> _customGroups;
+  late Set<String> _hiddenGroups;
+  late bool _enableChannelReorder;
+
   @override
   void initState() {
     super.initState();
@@ -2279,6 +2442,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _userCtrl = TextEditingController(text: widget.initialConfig.xtreamUsername);
     _passCtrl = TextEditingController(text: widget.initialConfig.xtreamPassword);
     _epgOffset = widget.initialConfig.epgOffsetMinutes;
+
+    _orderedGroups = List<String>.from(widget.allGroups);
+    _aliases = Map<String, String>.from(widget.groupAliases);
+    _customGroups = List<String>.from(widget.customGroups);
+    _hiddenGroups = Set<String>.from(widget.hiddenGroups);
+    _enableChannelReorder = widget.editChannelsMode;
   }
 
   @override
@@ -2290,6 +2459,106 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
+  String _displayName(String raw) {
+    final a = _aliases[raw];
+    return (a != null && a.trim().isNotEmpty) ? a.trim() : raw;
+  }
+
+  void _moveGroup(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _orderedGroups.length) return;
+    setState(() {
+      final item = _orderedGroups.removeAt(index);
+      _orderedGroups.insert(target, item);
+    });
+  }
+
+  Future<void> _renameGroup(String rawGroup) async {
+    final ctrl = TextEditingController(text: _displayName(rawGroup));
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        title: const Text('Preimenuj grupu'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Novi naziv grupe',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Odustani'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Spremi'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (newName != null && newName.isNotEmpty) {
+      setState(() {
+        _aliases[rawGroup] = newName;
+      });
+    }
+  }
+
+  Future<void> _addCustomGroup() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        title: const Text('Nova grupa kanala'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Naziv grupe (npr. Moji favoriti, Sport, Djeca)',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Odustani'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Dodaj'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (name != null && name.isNotEmpty) {
+      final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
+      setState(() {
+        _customGroups.add(id);
+        _aliases[id] = name;
+        _orderedGroups.insert(0, id);
+      });
+    }
+  }
+
+  void _deleteCustomGroup(String id) {
+    setState(() {
+      _customGroups.remove(id);
+      _orderedGroups.remove(id);
+      _aliases.remove(id);
+      _hiddenGroups.remove(id);
+    });
+  }
+
   Future<void> _openQrDialog() async {
     final result = await showDialog<IptvSourceConfig>(
       context: context,
@@ -2297,7 +2566,19 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (_) => const QrConfigDialog(),
     );
     if (result != null && mounted) {
-      Navigator.of(context).pop(result);
+      Navigator.of(context).pop(
+        SettingsPageOutcome(
+          config: result,
+          configChanged: true,
+          groupManagement: GroupManagementResult(
+            groupOrder: _orderedGroups,
+            groupAliases: _aliases,
+            customGroups: _customGroups,
+            hiddenGroups: _hiddenGroups,
+            enableChannelReorder: _enableChannelReorder,
+          ),
+        ),
+      );
     }
   }
 
@@ -2310,178 +2591,373 @@ class _SettingsPageState extends State<SettingsPage> {
       xtreamPassword: _passCtrl.text.trim(),
       epgOffsetMinutes: _epgOffset,
     );
-    Navigator.of(context).pop(cfg);
+
+    final changed = cfg.isXtream != widget.initialConfig.isXtream ||
+        cfg.m3uUrl != widget.initialConfig.m3uUrl ||
+        cfg.xtreamServer != widget.initialConfig.xtreamServer ||
+        cfg.xtreamUsername != widget.initialConfig.xtreamUsername ||
+        cfg.xtreamPassword != widget.initialConfig.xtreamPassword;
+
+    Navigator.of(context).pop(
+      SettingsPageOutcome(
+        config: cfg,
+        configChanged: changed,
+        groupManagement: GroupManagementResult(
+          groupOrder: _orderedGroups,
+          groupAliases: _aliases,
+          customGroups: _customGroups,
+          hiddenGroups: _hiddenGroups,
+          enableChannelReorder: _enableChannelReorder,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Postavke IPTV liste'),
-        backgroundColor: const Color(0xFF0F172A),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: ElevatedButton.icon(
-              onPressed: _saveAndClose,
-              icon: const Icon(Icons.check),
-              label: const Text('Spremi i učitaj kanale'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF16A34A),
-                foregroundColor: Colors.white,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Postavke CobraTV'),
+          backgroundColor: const Color(0xFF0F172A),
+          bottom: const TabBar(
+            indicatorColor: Color(0xFF38BDF8),
+            tabs: [
+              Tab(icon: Icon(Icons.live_tv), text: 'IPTV lista i EPG'),
+              Tab(
+                icon: Icon(Icons.folder_copy_outlined),
+                text: 'Upravljanje grupama i kanalima',
+              ),
+            ],
+          ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: ElevatedButton.icon(
+                onPressed: _saveAndClose,
+                icon: const Icon(Icons.check),
+                label: const Text('Spremi promjene'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        autofocus: true,
-                        onPressed: _openQrDialog,
-                        icon: const Icon(Icons.qr_code_2, size: 24),
-                        label: const Text('Unos liste s mobitela (QR kod)'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      onPressed: _saveAndClose,
-                      icon: const Icon(Icons.check),
-                      label: const Text('Spremi i učitaj'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Xtream Codes prijava'),
-                      selected: _isXtream,
-                      onSelected: (_) => setState(() => _isXtream = true),
-                    ),
-                    const SizedBox(width: 12),
-                    ChoiceChip(
-                      label: const Text('M3U URL poveznica'),
-                      selected: !_isXtream,
-                      onSelected: (_) => setState(() => _isXtream = false),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (_isXtream) ...[
-                  TextField(
-                    controller: _serverCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'URL poslužitelja (npr. http://domena.com:8080)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _userCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Korisničko ime',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passCtrl,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _saveAndClose(),
-                    decoration: const InputDecoration(
-                      labelText: 'Lozinka',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ] else ...[
-                  TextField(
-                    controller: _m3uCtrl,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _saveAndClose(),
-                    decoration: const InputDecoration(
-                      labelText: 'M3U URL adresa popisa',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF1E293B)),
-                  ),
-                  child: Row(
+          ],
+        ),
+        body: TabBarView(
+          children: [
+            // KARTICA 1: IPTV izvor i EPG
+            SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Vremenski pomak EPG vodiča:',
-                          style: TextStyle(fontSize: 15),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              autofocus: true,
+                              onPressed: _openQrDialog,
+                              icon: const Icon(Icons.qr_code_2, size: 24),
+                              label: const Text('Unos liste s mobitela (QR kod)'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF2563EB),
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton.icon(
+                            onPressed: _saveAndClose,
+                            icon: const Icon(Icons.check),
+                            label: const Text('Spremi i učitaj'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF16A34A),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      OutlinedButton(
-                        onPressed: () => setState(() => _epgOffset -= 30),
-                        child: const Text('- 30 min'),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Xtream Codes prijava'),
+                            selected: _isXtream,
+                            onSelected: (_) => setState(() => _isXtream = true),
+                          ),
+                          const SizedBox(width: 12),
+                          ChoiceChip(
+                            label: const Text('M3U URL poveznica'),
+                            selected: !_isXtream,
+                            onSelected: (_) => setState(() => _isXtream = false),
+                          ),
+                        ],
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: Text(
-                          _epgOffset == 0
-                              ? '0 min'
-                              : '${_epgOffset > 0 ? '+' : ''}$_epgOffset min',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF38BDF8),
+                      const SizedBox(height: 16),
+                      if (_isXtream) ...[
+                        TextField(
+                          controller: _serverCtrl,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'URL poslužitelja (npr. http://domena.com:8080)',
+                            border: OutlineInputBorder(),
                           ),
                         ),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => setState(() => _epgOffset += 30),
-                        child: const Text('+ 30 min'),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _userCtrl,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Korisničko ime',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passCtrl,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _saveAndClose(),
+                          decoration: const InputDecoration(
+                            labelText: 'Lozinka',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: _m3uCtrl,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _saveAndClose(),
+                          decoration: const InputDecoration(
+                            labelText: 'M3U URL adresa popisa',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F172A),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF1E293B)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Vremenski pomak EPG vodiča:',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => setState(() => _epgOffset -= 30),
+                              child: const Text('- 30 min'),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              child: Text(
+                                _epgOffset == 0
+                                    ? '0 min'
+                                    : '${_epgOffset > 0 ? '+' : ''}$_epgOffset min',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF38BDF8),
+                                ),
+                              ),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => setState(() => _epgOffset += 30),
+                              child: const Text('+ 30 min'),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: _saveAndClose,
-                  icon: const Icon(Icons.check),
-                  label: const Text('Spremi i učitaj kanale'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF16A34A),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+            ),
+
+            // KARTICA 2: Upravljanje grupama, sakrivanje grupa i sortiranje kanala
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _addCustomGroup,
+                            icon: const Icon(Icons.create_new_folder),
+                            label: const Text('Dodaj novu grupu'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF2563EB),
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: SwitchListTile(
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              tileColor: const Color(0xFF0F172A),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              title: const Text(
+                                'Uključi strelice za ručno slaganje kanala u 2. stupcu',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                              value: _enableChannelReorder,
+                              onChanged: (v) =>
+                                  setState(() => _enableChannelReorder = v),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Poredajte grupe (↑/↓), preimenujte ih (✏️) ili sakrijte grupe koje ne želite vidjeti (npr. Adult):',
+                        style: TextStyle(fontSize: 13, color: Colors.white70),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: _orderedGroups.length,
+                          itemBuilder: (_, idx) {
+                            final rawId = _orderedGroups[idx];
+                            final isCustom = _customGroups.contains(rawId);
+                            final isHidden = _hiddenGroups.contains(rawId);
+
+                            return Card(
+                              color: const Color(0xFF0F172A),
+                              margin: const EdgeInsets.only(bottom: 6),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isCustom
+                                          ? Icons.folder_special
+                                          : Icons.folder_outlined,
+                                      color: isCustom
+                                          ? Colors.amber
+                                          : const Color(0xFF38BDF8),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        _displayName(rawId),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: isHidden
+                                              ? Colors.white38
+                                              : Colors.white,
+                                          decoration: isHidden
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Pomakni grupu gore',
+                                      icon: Icon(
+                                        Icons.arrow_upward,
+                                        color: idx > 0
+                                            ? Colors.white
+                                            : Colors.white24,
+                                      ),
+                                      onPressed: idx > 0
+                                          ? () => _moveGroup(idx, -1)
+                                          : null,
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Pomakni grupu dolje',
+                                      icon: Icon(
+                                        Icons.arrow_downward,
+                                        color: idx < _orderedGroups.length - 1
+                                            ? Colors.white
+                                            : Colors.white24,
+                                      ),
+                                      onPressed: idx < _orderedGroups.length - 1
+                                          ? () => _moveGroup(idx, 1)
+                                          : null,
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Preimenuj grupu',
+                                      icon: const Icon(
+                                        Icons.edit,
+                                        color: Color(0xFF38BDF8),
+                                      ),
+                                      onPressed: () => _renameGroup(rawId),
+                                    ),
+                                    IconButton(
+                                      tooltip: isHidden
+                                          ? 'Prikaži grupu'
+                                          : 'Sakrij grupu',
+                                      icon: Icon(
+                                        isHidden
+                                            ? Icons.visibility_off
+                                            : Icons.visibility,
+                                        color: isHidden
+                                            ? Colors.redAccent
+                                            : Colors.greenAccent,
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          if (isHidden) {
+                                            _hiddenGroups.remove(rawId);
+                                          } else {
+                                            _hiddenGroups.add(rawId);
+                                          }
+                                        });
+                                      },
+                                    ),
+                                    if (isCustom)
+                                      IconButton(
+                                        tooltip: 'Obriši vlastitu grupu',
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          color: Colors.redAccent,
+                                        ),
+                                        onPressed: () =>
+                                            _deleteCustomGroup(rawId),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -3056,55 +3532,6 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
     }
   }
 
-  Widget _buildPosterWithRating({
-    required String posterUrl,
-    required String rating,
-    required IconData fallbackIcon,
-  }) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: posterUrl.isNotEmpty
-              ? Image.network(
-                  posterUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Icon(fallbackIcon, size: 48),
-                )
-              : Icon(fallbackIcon, size: 48),
-        ),
-        if (rating.isNotEmpty && rating != '0')
-          Positioned(
-            top: 6,
-            right: 6,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.star, color: Colors.amber, size: 13),
-                  const SizedBox(width: 3),
-                  Text(
-                    rating,
-                    style: const TextStyle(
-                      color: Colors.amber,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isMovies = widget.section == VodSection.movies;
@@ -3127,7 +3554,8 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
               child: TextField(
                 decoration: InputDecoration(
-                  hintText: isMovies ? 'Pretraži filmove...' : 'Pretraži serije...',
+                  hintText:
+                      isMovies ? 'Pretraži filmove...' : 'Pretraži serije...',
                   prefixIcon: const Icon(Icons.search, size: 18),
                   filled: true,
                   fillColor: const Color(0xFF1E293B),
@@ -3146,21 +3574,20 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
       body: Row(
         children: [
           Container(
-            width: 250,
+            width: 260,
             color: const Color(0xFF0F172A),
+            padding: const EdgeInsets.all(10),
             child: ListView.builder(
               itemCount: _categories.length,
               itemBuilder: (_, idx) {
                 final cat = _categories[idx];
-                return ListTile(
-                  selected: cat.id == _selectedCatId,
-                  selectedTileColor: const Color(0xFF1E3A8A),
-                  title: Text(
-                    cat.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: _TvFocusableGroupTile(
+                    title: cat.name,
+                    selected: cat.id == _selectedCatId,
+                    onTap: () => _selectCategory(cat.id),
                   ),
-                  onTap: () => _selectCategory(cat.id),
                 );
               },
             ),
@@ -3185,57 +3612,152 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                         itemBuilder: (_, idx) {
                           if (isMovies) {
                             final m = filteredMovies[idx];
-                            return InkWell(
+                            return _TvFocusableVodPosterCard(
+                              title: m.name,
+                              posterUrl: m.posterUrl,
+                              rating: m.rating,
+                              fallbackIcon: Icons.movie,
                               onTap: () => _openMovieDetails(m),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: _buildPosterWithRating(
-                                      posterUrl: m.posterUrl,
-                                      rating: m.rating,
-                                      fallbackIcon: Icons.movie,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    m.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ],
-                              ),
                             );
                           } else {
                             final s = filteredSeries[idx];
-                            return InkWell(
+                            return _TvFocusableVodPosterCard(
+                              title: s.name,
+                              posterUrl: s.posterUrl,
+                              rating: s.rating,
+                              fallbackIcon: Icons.tv,
                               onTap: () => _openSeriesEpisodes(s),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: _buildPosterWithRating(
-                                      posterUrl: s.posterUrl,
-                                      rating: s.rating,
-                                      fallbackIcon: Icons.tv,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    s.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ],
-                              ),
                             );
                           }
                         },
                       ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TvFocusableVodPosterCard extends StatefulWidget {
+  final String title;
+  final String posterUrl;
+  final String rating;
+  final IconData fallbackIcon;
+  final VoidCallback onTap;
+
+  const _TvFocusableVodPosterCard({
+    required this.title,
+    required this.posterUrl,
+    required this.rating,
+    required this.fallbackIcon,
+    required this.onTap,
+  });
+
+  @override
+  State<_TvFocusableVodPosterCard> createState() =>
+      _TvFocusableVodPosterCardState();
+}
+
+class _TvFocusableVodPosterCardState extends State<_TvFocusableVodPosterCard> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      onFocusChange: (hasFocus) => setState(() => _focused = hasFocus),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.select ||
+                event.logicalKey == LogicalKeyboardKey.enter)) {
+          widget.onTap();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF1E3A8A)
+                : const Color(0xFF0F172A).withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _focused ? const Color(0xFF38BDF8) : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: widget.posterUrl.isNotEmpty
+                          ? Image.network(
+                              widget.posterUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  Icon(widget.fallbackIcon, size: 48),
+                            )
+                          : Icon(widget.fallbackIcon, size: 48),
+                    ),
+                    if (widget.rating.isNotEmpty && widget.rating != '0')
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star,
+                                color: Colors.amber,
+                                size: 13,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                widget.rating,
+                                style: const TextStyle(
+                                  color: Colors.amber,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: _focused ? FontWeight.bold : FontWeight.normal,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
