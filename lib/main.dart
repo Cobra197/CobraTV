@@ -289,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _initPlayer() async {
     _player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 24 * 1024 * 1024,
+        bufferSize: 16 * 1024 * 1024,
         logLevel: MPVLogLevel.warn,
       ),
     );
@@ -297,7 +297,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (_player.platform is NativePlayer) {
       final native = _player.platform as NativePlayer;
-      await native.setProperty('hwdec', 'mediacodec-copy');
+      await native.setProperty('hwdec', 'auto-safe');
       await native.setProperty('vd-lavc-dr', 'no');
       await native.setProperty('framedrop', 'vo');
       await native.setProperty('cache', 'yes');
@@ -1279,7 +1279,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_player.platform is NativePlayer) {
       await (_player.platform as NativePlayer).setProperty('cache-secs', '3');
     }
-    await _player.open(Media(archiveUrl), play: true);
+    await Future.delayed(const Duration(milliseconds: 150));
+    try { await _player.open(Media(archiveUrl), play: true); } catch (_) {}
   }
 
   Future<List<Channel>> _fetchXtreamChannels(IptvSourceConfig cfg) async {
@@ -1491,7 +1492,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_player.platform is NativePlayer) {
       await (_player.platform as NativePlayer).setProperty('cache-secs', '6');
     }
-    await _player.open(Media(channel.url), play: true);
+    await Future.delayed(const Duration(milliseconds: 150));
+    try { await _player.open(Media(channel.url), play: true); } catch (_) {}
   }
 
   Future<void> _playVodUrl(String url, String title) async {
@@ -1507,7 +1509,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _triggerOsdBanner();
     await _player.stop();
     if (reqId != _playRequestId) return;
-    await _player.open(Media(url), play: true);
+    await Future.delayed(const Duration(milliseconds: 150));
+    try { await _player.open(Media(url), play: true); } catch (_) {}
   }
 
   void _switchChannelRelative(int delta) {
@@ -4339,3 +4342,4 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
     );
   }
 }
+
