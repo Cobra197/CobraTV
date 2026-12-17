@@ -246,8 +246,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   IptvSourceConfig _config = const IptvSourceConfig();
   List<Channel> _allChannels = [];
   List<String> _allDiscoveredGroups = [];
-  List<String> _visibleCategories = ['Svi kanali'];
-  String _selectedCategory = 'Svi kanali';
+  List<String> _visibleCategories = [tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales')];
+  String _selectedCategory = tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales');
   String _searchQuery = '';
   bool _isLoading = false;
   String? _errorMessage;
@@ -548,7 +548,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final List<String> ordered = [];
     for (final g in _customGroupOrder) {
-      if (g != 'Svi kanali' && discovered.contains(g)) {
+      if (g != tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales') && discovered.contains(g)) {
         ordered.add(g);
       }
     }
@@ -565,7 +565,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // "Svi kanali" na samom dnu stupca grupa (zahtjev #2)
     final visible = [
       ...allOrdered.where((g) => !_hiddenGroups.contains(g)),
-      'Svi kanali',
+      tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales'),
     ];
 
     setState(() {
@@ -647,7 +647,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Column(
                 children: [
                   TextField(
-                    decoration: InputDecoration(
+                    decoration: InputDecoration(isDense: true, 
                       hintText: 'Filtriraj grupe...',
                       prefixIcon: const Icon(Icons.search, size: 18),
                       filled: true,
@@ -1207,7 +1207,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
               ],
               const Text(
                 'Emisije iz zadnja 2 dana (odaberite za reprodukciju):',
@@ -1450,13 +1450,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _customGroupMembers[_selectedCategory] ?? const <String>[];
 
     List<Channel> result = _allChannels.where((ch) {
-      if (_selectedCategory == 'Svi kanali' && _hiddenGroups.contains(ch.group)) {
+      if (_selectedCategory == tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales') && _hiddenGroups.contains(ch.group)) {
         return false;
       }
 
       if (isCustom) {
         if (!assignedUrls.contains(ch.url)) return false;
-      } else if (_selectedCategory != 'Svi kanali') {
+      } else if (_selectedCategory != tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales')) {
         final belongsNormally = ch.group == _selectedCategory;
         final belongsExtra = assignedUrls.contains(ch.url);
         if (!belongsNormally && !belongsExtra) return false;
@@ -1918,10 +1918,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Stack(
                 children: [
                   Center(
-                    child: Video(
+                    child: Transform.scale(scaleY: -1, child: Video(
                       controller: _videoController,
                       controls: NoVideoControls,
-                    ),
+                    )),
                   ),
                   _buildFullScreenOsdBanner(),
                 ],
@@ -1949,7 +1949,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Container(
                 width: 280,
                 color: const Color(0xFF0F172A),
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1966,33 +1966,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 onTap: () => _openVodSection(VodSection.movies),
                               ),
                               const SizedBox(height: 8),
-                              Container(
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1E293B),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: const Color(0xFF334155)),
+                                _TvFocusableVodPillButton(
+                                  icon: Icons.video_library_outlined,
+                                  label: tr('Serije', 'Serien', 'Series', 'Series'),
+                                  onTap: () => _openVodSection(VodSection.series),
                                 ),
-                                child: StreamBuilder<DateTime>(
-                                  stream: Stream.periodic(const Duration(seconds: 1), (_) => DateTime.now()),
-                                  initialData: DateTime.now(),
-                                  builder: (context, snap) {
-                                    final now = snap.data ?? DateTime.now();
-                                    final h = now.hour.toString().padLeft(2, '0');
-                                    final m = now.minute.toString().padLeft(2, '0');
-                                    return Text(
-                                      '$h:$m',
-                                      style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF38BDF8),
-                                        letterSpacing: 1.5,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -2004,12 +1982,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               context: context,
                               builder: (ctx) => AlertDialog(
                                 backgroundColor: const Color(0xFF0F172A),
-                                title: const Text('Cobra 71 TV — Podaci liste'),
+          title: Text(tr('Cobra 71 TV – Podaci liste', 'Cobra 71 TV – Listendaten', 'Cobra 71 TV – Playlist info', 'Cobra 71 TV – Datos de lista')),
                                 content: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Korisnik: ${_config.isXtream ? _config.xtreamUsername : 'M3U lista'}'),
+              Text('${tr('Korisnik', 'Benutzer', 'User', 'Usuario')}: ${_config.isXtream ? _config.xtreamUsername : 'M3U lista'}'),
                                     const SizedBox(height: 6),
                                     Text('Server: ${_config.isXtream ? _config.xtreamServer : 'URL poveznica'}'),
                                     const SizedBox(height: 6),
@@ -2097,13 +2075,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 6),
                     Expanded(
                       child: ListView.builder(
                         itemCount: _visibleCategories.length,
                         itemBuilder: (context, index) {
                           final rawCat = _visibleCategories[index];
-                          final displayCat = _displayGroupName(rawCat);
+                              final displayCat = rawCat == 'Svi kanali' ? tr('Svi kanali', 'Alle Kanäle', 'All channels', 'Todos los canales') : _displayGroupName(rawCat);
                           final selected = rawCat == _selectedCategory;
 
                           return Padding(
@@ -2127,17 +2105,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Expanded(
                 flex: 5,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   child: Column(
                     children: [
                       Row(
                         children: [
                           Expanded(
-                            child: _TvFocusableVodPillButton(
-                              icon: Icons.video_library_outlined,
-                              label: tr('Serije', 'Serien', 'Series', 'Series'),
-                              onTap: () => _openVodSection(VodSection.series),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: StreamBuilder<DateTime>(
+                                stream: Stream.periodic(const Duration(seconds: 1), (_) => DateTime.now()),
+                                initialData: DateTime.now(),
+                                builder: (context, snap) {
+                                  final now = snap.data ?? DateTime.now();
+                                  final h = now.hour.toString().padLeft(2, '0');
+                                  final m = now.minute.toString().padLeft(2, '0');
+                                  return Text(
+                                    '$h:$m',
+                                    style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                      letterSpacing: 1.5,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: tr('Postavke', 'Einstellungen', 'Settings', 'Ajustes'),
+                            onPressed: _openSettings,
+                            style: ButtonStyle(
+                              backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? Colors.white : const Color(0xFF2563EB)),
+                              foregroundColor: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? Colors.black : Colors.white),
+                              side: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none),
+                            ),
+                            icon: const Icon(Icons.settings, size: 20),
                           ),
                           if (_editChannelsMode) ...[
                             const SizedBox(width: 8),
@@ -2157,7 +2165,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       Expanded(
                         child: _isLoading
                             ? const Center(child: CircularProgressIndicator())
@@ -2176,8 +2184,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ),
                                   )
                                 : visibleChannels.isEmpty
-                                    ? const Center(
-                                        child: Text('Nije pronađen nijedan kanal.'),
+                                    ? Center(
+                                        child: Text(tr('Nije pronađen nijedan kanal.', 'Kein Kanal gefunden.', 'No channels found.', 'No se encontraron canales.')),
                                       )
                                     : ListView.builder(
                                         itemCount: visibleChannels.length,
@@ -2200,7 +2208,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               ? (epg.nowTimeRange.isNotEmpty
                                                   ? '${epg.nowTimeRange} • ${epg.nowTitle}'
                                                   : epg.nowTitle)
-                                              : 'EPG nije dostupan';
+                                              : tr('EPG nije dostupan', 'EPG nicht verfügbar', 'EPG not available', 'EPG no disponible');
 
                                           return _TvFocusableChannelCard(
                                             channelNumber: index + 1,
@@ -2255,20 +2263,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          IconButton(
-                            tooltip: tr('Postavke', 'Einstellungen', 'Settings', 'Ajustes'),
-                            onPressed: _openSettings,
-                            style: ButtonStyle(
-                              backgroundColor: WidgetStateProperty.resolveWith((s) =>
-                                  s.contains(WidgetState.focused) ? Colors.white : const Color(0xFF2563EB)),
-                              foregroundColor: WidgetStateProperty.resolveWith((s) =>
-                                  s.contains(WidgetState.focused) ? Colors.black : Colors.white),
-                              side: WidgetStateProperty.resolveWith((s) =>
-                                  s.contains(WidgetState.focused) ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none),
-                            ),
-                            icon: const Icon(Icons.settings, size: 20),
-                          ),
-                          const SizedBox(width: 10),
                           SizedBox(
                             width: 260,
                             height: 44,
@@ -2294,10 +2288,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       style: TextStyle(color: Colors.white70),
                                     ),
                                   )
-                                : Video(
+                                : Transform.scale(scaleY: -1, child: Video(
                                     controller: _videoController,
                                     controls: AdaptiveVideoControls,
-                                  ),
+                                  )),
                           ),
                         ),
                       ),
@@ -2306,7 +2300,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         children: [
                           Expanded(
                             child: Text(
-                              _currentStreamTitle ?? 'Spremno',
+                              _currentStreamTitle ?? tr('Spremno', 'Bereit', 'Ready', 'Listo'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -2948,7 +2942,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(isDense: true, 
             labelText: 'Novi naziv grupe',
             border: OutlineInputBorder(),
           ),
@@ -2985,7 +2979,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(isDense: true, 
             labelText: 'Naziv grupe (npr. Moji favoriti, Sport, Djeca)',
             border: OutlineInputBorder(),
           ),
@@ -3097,18 +3091,18 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('Postavke CobraTV', 'CobraTV Einstellungen', 'CobraTV Settings', 'Ajustes CobraTV')),
-          backgroundColor: const Color(0xFF0F172A),
-          bottom: const TabBar(
+          backgroundColor: Color(0xFF0F172A),
+          bottom: TabBar(
             indicatorColor: Color(0xFF38BDF8),
             tabs: [
-              Tab(icon: Icon(Icons.live_tv), text: 'IPTV lista i EPG'),
+              Tab(icon: Icon(Icons.live_tv), text: tr('IPTV lista i EPG', 'IPTV-Liste & EPG', 'IPTV list & EPG', 'Lista IPTV y EPG')),
               Tab(
                 icon: Icon(Icons.folder_copy_outlined),
-                text: 'TV grupe i kanali',
+                text: tr('TV grupe i kanali', 'TV-Gruppen & Kanäle', 'TV groups & channels', 'Grupos TV y canales'),
               ),
               Tab(
                 icon: Icon(Icons.movie_filter_outlined),
-                text: 'Grupe filmova i serija',
+                text: tr('Grupe filmova i serija', 'Film- & Seriengruppen', 'Movie & series groups', 'Grupos de cine y series'),
               ),
             ],
           ),
@@ -3118,7 +3112,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: ElevatedButton.icon(
                 onPressed: _saveAndClose,
                 icon: const Icon(Icons.check),
-                label: const Text('Spremi promjene'),
+                label: Text(tr('Spremi promjene', 'Änderungen speichern', 'Save changes', 'Guardar cambios')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF16A34A),
                   foregroundColor: Colors.white,
@@ -3139,7 +3133,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                         margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
                           color: const Color(0xFF0F172A),
@@ -3177,8 +3171,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                        margin: const EdgeInsets.only(bottom: 4),
                         decoration: BoxDecoration(
                           color: const Color(0xFF0F172A),
                           borderRadius: BorderRadius.circular(10),
@@ -3246,51 +3240,73 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                           ),
+        const SizedBox(width: 12),
+        ElevatedButton.icon(
+          onPressed: () => _exportCobraBackup(context),
+          icon: const Icon(Icons.save_alt, size: 18),
+          label: Text(tr('Backup', 'Backup', 'Backup', 'Backup')),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF2563EB),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          ),
+        ),
+        const SizedBox(width: 10),
+        ElevatedButton.icon(
+          onPressed: () => _importCobraBackup(context),
+          icon: const Icon(Icons.restore, size: 18),
+          label: Text(tr('Restore', 'Restore', 'Restore', 'Restore')),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF334155),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          ),
+        ),
                         ],
                       ),
                       const SizedBox(height: 20),
                       Row(
                         children: [
                           ChoiceChip(
-                            label: const Text('Xtream Codes prijava'),
+                            label: Text(tr('Xtream Codes prijava', 'Xtream Codes Login', 'Xtream Codes login', 'Acceso Xtream Codes')),
                             selected: _isXtream,
                             onSelected: (_) => setState(() => _isXtream = true),
                           ),
                           const SizedBox(width: 12),
                           ChoiceChip(
-                            label: const Text('M3U URL poveznica'),
+                            label: Text(tr('M3U URL poveznica', 'M3U-URL-Link', 'M3U URL link', 'Enlace URL M3U')),
                             selected: !_isXtream,
                             onSelected: (_) => setState(() => _isXtream = false),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       if (_isXtream) ...[
                         TextField(
                           controller: _serverCtrl,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(isDense: true, 
                             labelText:
-                                'URL poslužitelja (npr. http://domena.com:8080)',
+                                tr('URL poslužitelja (npr. http://domena.com:8080)', 'Server-URL (z.B. http://domain.com:8080)', 'Server URL (e.g. http://domain.com:8080)', 'URL del servidor (ej. http://dominio.com:8080)'),
                             border: OutlineInputBorder(),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: _userCtrl,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Korisničko ime',
+                          decoration: InputDecoration(isDense: true, 
+                            labelText: tr('Korisničko ime', 'Benutzername', 'Username', 'Usuario'),
                             border: OutlineInputBorder(),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: _passCtrl,
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => _saveAndClose(),
-                          decoration: const InputDecoration(
-                            labelText: 'Lozinka',
+                          decoration: InputDecoration(isDense: true, 
+                            labelText: tr('Lozinka', 'Passwort', 'Password', 'Contraseña'),
                             border: OutlineInputBorder(),
                           ),
                         ),
@@ -3299,8 +3315,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           controller: _m3uCtrl,
                           textInputAction: TextInputAction.done,
                           onSubmitted: (_) => _saveAndClose(),
-                          decoration: const InputDecoration(
-                            labelText: 'M3U URL adresa popisa',
+                          decoration: InputDecoration(isDense: true, 
+                            labelText: tr('M3U URL adresa popisa', 'M3U-Playlist-URL', 'M3U playlist URL', 'URL de la lista M3U'),
                             border: OutlineInputBorder(),
                           ),
                         ),
@@ -3352,7 +3368,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       const Text(
                         'Poredajte TV grupe (↑/↓), preimenujte ih (✏️) ili sakrijte grupe (npr. Adult):',
                         style: TextStyle(fontSize: 13, color: Colors.white70),
@@ -4029,7 +4045,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                             Chip(label: Text(detail.genre)),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 7),
                       if (detail.plot.isNotEmpty) ...[
                         const Text(
                           'Kratak sadržaj:',
@@ -4047,7 +4063,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                             color: Colors.white70,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                       ],
                       if (detail.cast.isNotEmpty) ...[
                         const Text(
@@ -4075,7 +4091,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                             color: Colors.white60,
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
                       ],
                       Row(
                         children: [
@@ -4237,7 +4253,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
               child: TextField(
-                decoration: InputDecoration(
+                decoration: InputDecoration(isDense: true, 
                   hintText:
                       isMovies ? 'Pretraži filmove...' : 'Pretraži serije...',
                   prefixIcon: const Icon(Icons.search, size: 18),
@@ -4507,8 +4523,8 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
         focusNode: _textFocus,
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => setState(() => _editing = false),
-        decoration: InputDecoration(
-          hintText: 'Traži kanal...',
+        decoration: InputDecoration(isDense: true, 
+          hintText: tr('Traži kanal...', 'Kanal suchen...', 'Search channel...', 'Buscar canal...'),
           prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF38BDF8)),
           suffixIcon: IconButton(
             icon: const Icon(Icons.close, size: 18),
@@ -4523,7 +4539,7 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFF38BDF8), width: 1.5),
+            borderSide: BorderSide(color: Color(0xFF38BDF8), width: 1.5),
           ),
         ),
         onChanged: widget.onChanged,
@@ -4545,7 +4561,7 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                widget.query.isEmpty ? 'Traži kanal...' : widget.query,
+                widget.query.isEmpty ? tr('Traži kanal...', 'Kanal suchen...', 'Search channel...', 'Buscar canal...') : widget.query,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -4569,11 +4585,87 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
   }
 }
 
+Future<File> _getCobraBackupFile() async {
+  final downloadFile = File('/storage/emulated/0/Download/cobra71tv_backup.json');
+  try {
+    final parent = downloadFile.parent;
+    if (await parent.exists()) {
+      // Testiramo imamo li pravo pisanja
+      final testFile = File('${parent.path}/.cobra_test');
+      await testFile.writeAsString('ok');
+      await testFile.delete();
+      return downloadFile;
+    }
+  } catch (_) {}
+  // Fallback u internu mapu aplikacije ako Android blokira Download
+  return File('${Directory.systemTemp.path}/cobra71tv_backup.json');
+}
 
+Future<void> _exportCobraBackup(BuildContext context) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final Map<String, dynamic> data = {};
+    for (final k in prefs.getKeys()) {
+      data[k] = prefs.get(k);
+    }
+    final file = await _getCobraBackupFile();
+    await file.writeAsString(jsonEncode(data));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup spremljen: ${file.path}')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup greška: $e')),
+      );
+    }
+  }
+}
 
-
-
-
-
-
+Future<void> _importCobraBackup(BuildContext context) async {
+  try {
+    File file = File('/storage/emulated/0/Download/cobra71tv_backup.json');
+    if (!await file.exists()) {
+      file = File('${Directory.systemTemp.path}/cobra71tv_backup.json');
+    }
+    if (!await file.exists()) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('Datoteka cobra71tv_backup.json nije pronađena.', 'Datei cobra71tv_backup.json nicht gefunden.', 'File cobra71tv_backup.json not found.', 'Archivo cobra71tv_backup.json no encontrado.'))),
+        );
+      }
+      return;
+    }
+    final raw = await file.readAsString();
+    final Map<String, dynamic> data = jsonDecode(raw);
+    final prefs = await SharedPreferences.getInstance();
+    for (final entry in data.entries) {
+      final v = entry.value;
+      if (v is String) {
+        await prefs.setString(entry.key, v);
+      } else if (v is bool) {
+        await prefs.setBool(entry.key, v);
+      } else if (v is int) {
+        await prefs.setInt(entry.key, v);
+      } else if (v is double) {
+        await prefs.setDouble(entry.key, v);
+      } else if (v is List) {
+        await prefs.setStringList(entry.key, v.map((e) => e.toString()).toList());
+      }
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('Backup učitan! Ponovno pokrenite aplikaciju.', 'Backup geladen! App bitte neu starten.', 'Backup restored! Please restart the app.', '¡Backup restaurado! Reinicie la app.'))),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Restore greška: $e')),
+      );
+    }
+  }
+}
 
