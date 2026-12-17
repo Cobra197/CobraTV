@@ -14,6 +14,17 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'xtream_vod_models.dart';
 import 'xtream_vod_service.dart';
 
+// Globalni izbor jezika (hr, de, en, es)
+final ValueNotifier<String> appLang = ValueNotifier<String>('hr');
+
+String tr(String hr, String de, String en, String es) {
+  switch (appLang.value) {
+    case 'de': return de;
+    case 'en': return en;
+    case 'es': return es;
+    default: return hr;
+  }
+}
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
@@ -267,6 +278,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isFullScreen = false;
   bool _isVodPlayback = false;
   bool _isCatchupPlayback = false;
+  String? _expDateText;
   int _playRequestId = 0;
 
   @override
@@ -393,6 +405,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _loadSavedData() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedLang = prefs.getString('cobratv_lang');
+    if (savedLang != null && ['hr', 'de', 'en', 'es'].contains(savedLang)) {
+      appLang.value = savedLang;
+    }
 
     final rawConfig = prefs.getString(_prefsConfigKey);
     if (rawConfig != null && rawConfig.isNotEmpty) {
@@ -1159,7 +1175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Zatvori'),
+              child: Text(tr('Zatvori', 'Schließen', 'Close', 'Cerrar')),
             ),
           ],
         ),
@@ -1946,7 +1962,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             children: [
                               _TvFocusableVodPillButton(
                                 icon: Icons.movie_outlined,
-                                label: 'Filmovi',
+                                label: tr('Filmovi', 'Filme', 'Movies', 'Películas'),
                                 onTap: () => _openVodSection(VodSection.movies),
                               ),
                               const SizedBox(height: 8),
@@ -1997,13 +2013,59 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     const SizedBox(height: 6),
                                     Text('Server: ${_config.isXtream ? _config.xtreamServer : 'URL poveznica'}'),
                                     const SizedBox(height: 6),
-                                    Text('Učitano kanala: ${_allChannels.length}'),
+                                    Text(tr('Učitano kanala: ', 'Geladene Kanäle: ', 'Loaded channels: ', 'Canales cargados: ') + _allChannels.length.toString()),
+                      const SizedBox(height: 6),
+                      if (_config.isXtream)
+                        FutureBuilder<http.Response>(
+                          future: http.get(
+                            Uri.parse('${_config.xtreamServer.trim().replaceAll(RegExp(r'/+$'), '')}/player_api.php').replace(
+                              queryParameters: {
+                                'username': _config.xtreamUsername.trim(),
+                                'password': _config.xtreamPassword.trim(),
+                              },
+                            ),
+                          ).timeout(const Duration(seconds: 8)),
+                          builder: (ctx, snap) {
+                            String txt = tr('Učitavanje...', 'Wird geladen...', 'Loading...', 'Cargando...');
+                            if (snap.hasData && snap.data!.statusCode == 200) {
+                              try {
+                                final data = jsonDecode(snap.data!.body);
+                                final exp = data['user_info']?['exp_date']?.toString();
+                                if (exp == null || exp.isEmpty || exp == 'null' || exp == '0') {
+                                  txt = tr('Neograničeno', 'Unbegrenzt', 'Unlimited', 'Ilimitado');
+                                } else {
+                                  final sec = int.tryParse(exp);
+                                  if (sec != null) {
+                                    final dt = DateTime.fromMillisecondsSinceEpoch(sec * 1000).toLocal();
+                                    final d = dt.day.toString().padLeft(2, '0');
+                                    final m = dt.month.toString().padLeft(2, '0');
+                                    final h = dt.hour.toString().padLeft(2, '0');
+                                    final min = dt.minute.toString().padLeft(2, '0');
+                                    txt = '$d.$m.${dt.year}. $h:$min';
+                                  } else {
+                                    txt = exp;
+                                  }
+                                }
+                              } catch (_) {
+                                txt = tr('Nedostupno', 'Nicht verfügbar', 'Unavailable', 'No disponible');
+                              }
+                            } else if (snap.hasError) {
+                              txt = tr('Greška pri dohvaćanju', 'Fehler beim Abrufen', 'Error fetching', 'Error al obtener');
+                            }
+                            return Text(
+                              '$txt',
+                              style: const TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold),
+                            );
+                          },
+                        )
+                      else
+                        Text(tr('Ističe: Nepoznato (M3U)', 'Läuft ab: Unbekannt (M3U)', 'Expires: Unknown (M3U)', 'Expira: Desconocido (M3U)')),
                                   ],
                                 ),
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(ctx),
-                                    child: const Text('Zatvori'),
+                                    child: Text(tr('Zatvori', 'Schließen', 'Close', 'Cerrar')),
                                   ),
                                 ],
                               ),
@@ -2073,7 +2135,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           Expanded(
                             child: _TvFocusableVodPillButton(
                               icon: Icons.video_library_outlined,
-                              label: 'Serije',
+                              label: tr('Serije', 'Serien', 'Series', 'Series'),
                               onTap: () => _openVodSection(VodSection.series),
                             ),
                           ),
@@ -2088,7 +2150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ],
                           const SizedBox(width: 6),
                           IconButton(
-                            tooltip: 'Osvježi popis',
+                            tooltip: tr('Osvježi popis', 'Liste aktualisieren', 'Refresh list', 'Actualizar lista'),
                             onPressed: () =>
                                 _refreshPlaylist(silentIfCached: false),
                             icon: const Icon(Icons.refresh),
@@ -2194,7 +2256,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           IconButton(
-                            tooltip: 'Postavke',
+                            tooltip: tr('Postavke', 'Einstellungen', 'Settings', 'Ajustes'),
                             onPressed: _openSettings,
                             style: ButtonStyle(
                               backgroundColor: WidgetStateProperty.resolveWith((s) =>
@@ -2259,7 +2321,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               onPressed: () =>
                                   _openChannelCatchupDialog(_currentChannel!),
                               icon: const Icon(Icons.history, size: 18),
-                              label: const Text('Arhiva / Početak'),
+                              label: Text(tr('Arhiva / Početak', 'Archiv / Start', 'Catchup / Start', 'Archivo / Inicio')),
                             ),
                             const SizedBox(width: 6),
                           ],
@@ -2271,7 +2333,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 foregroundColor: Colors.white,
                               ),
                               icon: const Icon(Icons.live_tv, size: 18),
-                              label: const Text('Uživo'),
+                              label: Text(tr('Uživo', 'Live', 'Live', 'En vivo')),
                             ),
                             const SizedBox(width: 6),
                           ],
@@ -2282,7 +2344,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 _triggerOsdBanner();
                               },
                               icon: const Icon(Icons.fullscreen, size: 18),
-                              label: const Text('Cijeli ekran'),
+                              label: Text(tr('Cijeli ekran', 'Vollbild', 'Fullscreen', 'Pantalla completa')),
                             ),
                         ],
                       ),
@@ -3034,7 +3096,7 @@ class _SettingsPageState extends State<SettingsPage> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Postavke CobraTV'),
+          title: Text(tr('Postavke CobraTV', 'CobraTV Einstellungen', 'CobraTV Settings', 'Ajustes CobraTV')),
           backgroundColor: const Color(0xFF0F172A),
           bottom: const TabBar(
             indicatorColor: Color(0xFF38BDF8),
@@ -3086,9 +3148,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                         child: Row(
                           children: [
-                            const Expanded(
-                              child: Text(
-                                'Vremenski pomak EPG vodiča:',
+                            Expanded(child: Text(tr('Vremenski pomak EPG vodiča:', 'EPG-Zeitverschiebung:', 'EPG time offset:', 'Desfase EPG:'),
                                 style: TextStyle(fontSize: 15),
                               ),
                             ),
@@ -3116,6 +3176,46 @@ class _SettingsPageState extends State<SettingsPage> {
                           ],
                         ),
                       ),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F172A),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF1E293B)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.language, color: Color(0xFF38BDF8), size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                tr('Jezik:', 'Sprache:', 'Language:', 'Idioma:'),
+                                style: const TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            for (final entry in const [
+                              ('hr', 'HR'),
+                              ('de', 'DE'),
+                              ('en', 'EN'),
+                              ('es', 'ES'),
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: ChoiceChip(
+                                  label: Text(entry.$2),
+                                  selected: appLang.value == entry.$1,
+                                  onSelected: (_) async {
+                                    appLang.value = entry.$1;
+                                    final p = await SharedPreferences.getInstance();
+                                    await p.setString('cobratv_lang', entry.$1);
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                       Row(
                         children: [
                           Expanded(
@@ -3123,7 +3223,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               autofocus: true,
                               onPressed: _openQrDialog,
                               icon: const Icon(Icons.qr_code_2, size: 24),
-                              label: const Text('Unos liste s mobitela (QR kod)'),
+                              label: Text(tr('Unos liste s mobitela (QR kod)', 'Liste per Handy (QR-Code)', 'Add list from phone (QR)', 'Añadir lista (QR)')),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2563EB),
                                 foregroundColor: Colors.white,
@@ -3136,7 +3236,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ElevatedButton.icon(
                             onPressed: _saveAndClose,
                             icon: const Icon(Icons.check),
-                            label: const Text('Spremi i učitaj'),
+                            label: Text(tr('Spremi i učitaj', 'Speichern & laden', 'Save & load', 'Guardar y cargar')),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF16A34A),
                               foregroundColor: Colors.white,
@@ -4003,7 +4103,7 @@ class _SimpleVodPageState extends State<SimpleVodPage> {
                           const SizedBox(width: 12),
                           OutlinedButton(
                             onPressed: () => Navigator.of(ctx).pop(),
-                            child: const Text('Zatvori'),
+                            child: Text(tr('Zatvori', 'Schließen', 'Close', 'Cerrar')),
                           ),
                         ],
                       ),
@@ -4468,6 +4568,9 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
     );
   }
 }
+
+
+
 
 
 
