@@ -1640,6 +1640,84 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_isVodPlayback || _isCatchupPlayback)
+                        StreamBuilder<Duration>(
+                          stream: _player.stream.duration,
+                          initialData: _player.state.duration,
+                          builder: (context, durSnap) {
+                            final total = durSnap.data ?? Duration.zero;
+                            return StreamBuilder<Duration>(
+                              stream: _player.stream.position,
+                              initialData: _player.state.position,
+                              builder: (context, posSnap) {
+                                final pos = posSnap.data ?? Duration.zero;
+                                final maxMs = total.inMilliseconds > 0
+                                    ? total.inMilliseconds.toDouble()
+                                    : 1.0;
+                                final valMs = pos.inMilliseconds
+                                    .toDouble()
+                                    .clamp(0.0, maxMs);
+                                String fmt(Duration d) {
+                                  final h = d.inHours;
+                                  final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+                                  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+                                  return h > 0 ? '$h:$m:$s' : '$m:$s';
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        fmt(pos),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF38BDF8),
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: SliderTheme(
+                                          data: SliderTheme.of(context).copyWith(
+                                            trackHeight: 4,
+                                            thumbShape: const RoundSliderThumbShape(
+                                              enabledThumbRadius: 7,
+                                            ),
+                                            overlayShape: const RoundSliderOverlayShape(
+                                              overlayRadius: 14,
+                                            ),
+                                            activeTrackColor: const Color(0xFF38BDF8),
+                                            inactiveTrackColor: Colors.white24,
+                                            thumbColor: Colors.white,
+                                          ),
+                                          child: Slider(
+                                            value: valMs,
+                                            min: 0.0,
+                                            max: maxMs,
+                                            onChanged: total.inMilliseconds > 0
+                                                ? (v) {
+                                                    _triggerOsdBanner();
+                                                    _player.seek(
+                                                      Duration(milliseconds: v.round()),
+                                                    );
+                                                  }
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        fmt(total),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
                       Row(
                         children: [
                           if (_isCatchupPlayback) ...[
@@ -1872,35 +1950,86 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 onTap: () => _openVodSection(VodSection.movies),
                               ),
                               const SizedBox(height: 8),
-                              _TvFocusableVodPillButton(
-                                icon: Icons.video_library_outlined,
-                                label: 'Serije',
-                                onTap: () => _openVodSection(VodSection.series),
+                              Container(
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1E293B),
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(color: const Color(0xFF334155)),
+                                ),
+                                child: StreamBuilder<DateTime>(
+                                  stream: Stream.periodic(const Duration(seconds: 1), (_) => DateTime.now()),
+                                  initialData: DateTime.now(),
+                                  builder: (context, snap) {
+                                    final now = snap.data ?? DateTime.now();
+                                    final h = now.hour.toString().padLeft(2, '0');
+                                    final m = now.minute.toString().padLeft(2, '0');
+                                    return Text(
+                                      '$h:$m',
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF38BDF8),
+                                        letterSpacing: 1.5,
+                                      ),
+                                    );
+                                  },
+                                ),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Container(
-                          width: 92,
-                          height: 92,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFF38BDF8),
-                              width: 2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x660284C7),
-                                blurRadius: 12,
+                        InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            showDialog(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                backgroundColor: const Color(0xFF0F172A),
+                                title: const Text('Cobra 71 TV — Podaci liste'),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Korisnik: ${_config.isXtream ? _config.xtreamUsername : 'M3U lista'}'),
+                                    const SizedBox(height: 6),
+                                    Text('Server: ${_config.isXtream ? _config.xtreamServer : 'URL poveznica'}'),
+                                    const SizedBox(height: 6),
+                                    Text('Učitano kanala: ${_allChannels.length}'),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Zatvori'),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: ClipOval(
-                            child: Image.asset(
-                              'assets/app_logo.jpg',
-                              fit: BoxFit.cover,
+                            );
+                          },
+                          child: Container(
+                            width: 92,
+                            height: 92,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF38BDF8),
+                                width: 2,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x660284C7),
+                                  blurRadius: 12,
+                                ),
+                              ],
+                            ),
+                            child: ClipOval(
+                              child: Image.asset(
+                                'assets/app_logo.jpg',
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                         ),
@@ -1942,40 +2071,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Row(
                         children: [
                           Expanded(
-                            child: Row(
-                              children: [
-                                const Icon(Icons.tv, color: Color(0xFF38BDF8), size: 26),
-                                const SizedBox(width: 8),
-                                ShaderMask(
-                                  shaderCallback: (bounds) => const LinearGradient(
-                                    colors: [
-                                      Color(0xFFFFFFFF),
-                                      Color(0xFF7DD3FC),
-                                      Color(0xFF38BDF8),
-                                    ],
-                                  ).createShader(bounds),
-                                  child: const Text(
-                                    'CobraTV',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontFamily: 'Georgia',
-                                      fontStyle: FontStyle.italic,
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 1.2,
-                                      color: Colors.white,
-                                      shadows: [
-                                        Shadow(
-                                          color: Color(0xFF0284C7),
-                                          blurRadius: 10,
-                                          offset: Offset(1, 2),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            child: _TvFocusableVodPillButton(
+                              icon: Icons.video_library_outlined,
+                              label: 'Serije',
+                              onTap: () => _openVodSection(VodSection.series),
                             ),
                           ),
                           if (_editChannelsMode) ...[
@@ -2097,9 +2196,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           IconButton(
                             tooltip: 'Postavke',
                             onPressed: _openSettings,
-                            style: IconButton.styleFrom(
-                              backgroundColor: const Color(0xFF2563EB),
-                              foregroundColor: Colors.white,
+                            style: ButtonStyle(
+                              backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? Colors.white : const Color(0xFF2563EB)),
+                              foregroundColor: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? Colors.black : Colors.white),
+                              side: WidgetStateProperty.resolveWith((s) =>
+                                  s.contains(WidgetState.focused) ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none),
                             ),
                             icon: const Icon(Icons.settings, size: 20),
                           ),
@@ -2434,7 +2537,7 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
   @override
   Widget build(BuildContext context) {
     final bgColor = _focused
-        ? const Color(0xFF1E40AF)
+        ? Colors.white
         : widget.isPlaying
             ? const Color(0xFF1D4ED8)
             : const Color(0xFF111827);
@@ -2445,7 +2548,7 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
         color: bgColor,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: _focused ? const Color(0xFF38BDF8) : Colors.transparent,
+          color: _focused ? Colors.white : Colors.transparent,
           width: 2,
         ),
       ),
@@ -2480,34 +2583,34 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
                 onLongPress: widget.onLongPress,
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   child: Row(
                     children: [
-                      // Redni broj kanala u 2. stupcu (zahtjev #4)
+                      // Redni broj kanala pomaknut ulijevo radi vise EPG teksta
                       SizedBox(
-                        width: 34,
+                        width: 26,
                         child: Text(
                           '${widget.channelNumber}.',
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            fontSize: 13,
+                          textAlign: TextAlign.left,
+                          style: TextStyle(
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF93C5FD),
+                            color: _focused ? Colors.black : const Color(0xFF93C5FD),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
                       widget.channel.logo.isNotEmpty
                           ? Image.network(
                               widget.channel.logo,
-                              width: 36,
-                              height: 36,
+                              width: 30,
+                              height: 30,
                               fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.live_tv),
+                                  const Icon(Icons.live_tv, size: 22),
                             )
-                          : const Icon(Icons.live_tv),
-                      const SizedBox(width: 10),
+                          : const Icon(Icons.live_tv, size: 22),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2519,9 +2622,10 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
                                     widget.channel.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontWeight: FontWeight.w600,
                                       fontSize: 14,
+                                      color: _focused ? Colors.black : Colors.white,
                                     ),
                                   ),
                                 ),
@@ -2576,24 +2680,45 @@ class _TvFocusableChannelCardState extends State<_TvFocusableChannelCard> {
               onPressed: widget.canMoveDown ? widget.onMoveDown : null,
             ),
           ],
-          IconButton(
-            tooltip: 'Dodaj u grupu',
-            icon: const Icon(
-              Icons.create_new_folder_outlined,
-              size: 19,
-              color: Colors.amber,
-            ),
-            onPressed: widget.onAssignGroup,
-          ),
           if (!widget.editMode && widget.channel.hasArchive)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Dodaj u grupu',
+                  padding: const EdgeInsets.all(2),
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+                  icon: Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 17,
+                    color: _focused ? Colors.orange.shade800 : Colors.amber,
+                  ),
+                  onPressed: widget.onAssignGroup,
+                ),
+                IconButton(
+                  tooltip: 'Arhiva / Vrati na početak',
+                  padding: const EdgeInsets.all(2),
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+                  icon: Icon(
+                    Icons.history,
+                    size: 17,
+                    color: _focused ? Colors.blue.shade800 : const Color(0xFF38BDF8),
+                  ),
+                  onPressed: widget.onLongPress,
+                ),
+              ],
+            )
+          else
             IconButton(
-              tooltip: 'Arhiva / Vrati na početak',
-              icon: const Icon(
-                Icons.history,
-                size: 19,
-                color: Color(0xFF38BDF8),
+              tooltip: 'Dodaj u grupu',
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              icon: Icon(
+                Icons.create_new_folder_outlined,
+                size: 18,
+                color: _focused ? Colors.orange.shade800 : Colors.amber,
               ),
-              onPressed: widget.onLongPress,
+              onPressed: widget.onAssignGroup,
             ),
         ],
       ),
@@ -2951,6 +3076,46 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F172A),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF1E293B)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Vremenski pomak EPG vodiča:',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => setState(() => _epgOffset -= 30),
+                              child: const Text('- 30 min'),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              child: Text(
+                                _epgOffset == 0
+                                    ? '0 min'
+                                    : '${_epgOffset > 0 ? '+' : ''}$_epgOffset min',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF38BDF8),
+                                ),
+                              ),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => setState(() => _epgOffset += 30),
+                              child: const Text('+ 30 min'),
+                            ),
+                          ],
+                        ),
+                      ),
                       Row(
                         children: [
                           Expanded(
@@ -3040,46 +3205,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F172A),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF1E293B)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Vremenski pomak EPG vodiča:',
-                                style: TextStyle(fontSize: 15),
-                              ),
-                            ),
-                            OutlinedButton(
-                              onPressed: () => setState(() => _epgOffset -= 30),
-                              child: const Text('- 30 min'),
-                            ),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                              child: Text(
-                                _epgOffset == 0
-                                    ? '0 min'
-                                    : '${_epgOffset > 0 ? '+' : ''}$_epgOffset min',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF38BDF8),
-                                ),
-                              ),
-                            ),
-                            OutlinedButton(
-                              onPressed: () => setState(() => _epgOffset += 30),
-                              child: const Text('+ 30 min'),
-                            ),
-                          ],
-                        ),
-                      ),
+
                     ],
                   ),
                 ),
@@ -4342,4 +4468,9 @@ class _ClickToSearchFieldState extends State<_ClickToSearchField> {
     );
   }
 }
+
+
+
+
+
 
