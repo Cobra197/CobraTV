@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
@@ -52,6 +52,85 @@ class EpgService {
 
   bool get isLoaded => _programsByChannel.isNotEmpty;
 
+  String _normalizeName(String raw) {
+    var s = raw.toLowerCase().trim();
+    s = s.replaceFirst(RegExp(r'^[a-z0-9_\-\s]{1,12}[\|:]\s*'), '');
+    s = s.replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
+    s = s.replaceAll(RegExp(r'\bnova\s+word\b'), 'nova world');
+    s = s.replaceAll(
+      RegExp(r'\b(4k|uhd|fhd|full\s*hd|hd|sd|hevc|h265|h264|vip|raw|hr|bih|rs|ba|si)\b'),
+      ' ',
+    );
+    s = s.replaceAll(RegExp(r'[^a-z0-9čćžšđ]+'), ' ');
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return s;
+  }
+
+  String _compactKey(String normalized) {
+    return normalized.replaceAll(RegExp(r'\s+'), '');
+  }
+
+  void _registerNameAliases(Map<String, String> nameMap, String rawName, String id) {
+    final exact = rawName.trim().toLowerCase();
+    if (exact.isNotEmpty) {
+      nameMap.putIfAbsent(exact, () => id);
+    }
+    final norm = _normalizeName(rawName);
+    if (norm.isNotEmpty) {
+      nameMap.putIfAbsent(norm, () => id);
+      final compact = _compactKey(norm);
+      if (compact.isNotEmpty) {
+        nameMap.putIfAbsent(compact, () => id);
+      }
+    }
+  }
+
+  Future<void> loadFromMultipleUrls(String rawUrls) async {
+    final urls = rawUrls
+        .split(RegExp(r'[\n,;]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (urls.isEmpty) return;
+
+    final Map<String, List<EpgProgram>> mergedPrograms = {};
+    final Map<String, String> mergedNames = {};
+
+    for (final url in urls) {
+      try {
+        final response = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 25));
+        if (response.statusCode != 200) continue;
+
+        List<int> rawBytes = response.bodyBytes;
+        if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
+          rawBytes = gzip.decode(rawBytes);
+        }
+        final xmlString = utf8.decode(rawBytes, allowMalformed: true);
+        _parseXmltv(xmlString);
+
+        for (final entry in _programsByChannel.entries) {
+          mergedPrograms.putIfAbsent(entry.key, () => []).addAll(entry.value);
+        }
+        for (final entry in _displayNameToId.entries) {
+          mergedNames.putIfAbsent(entry.key, () => entry.value);
+        }
+      } catch (_) {
+        // Nastavi sa sljedecim EPG URL-om
+      }
+    }
+
+    for (final list in mergedPrograms.values) {
+      list.sort((a, b) => a.start.compareTo(b.start));
+    }
+
+    if (mergedPrograms.isNotEmpty) {
+      _programsByChannel = mergedPrograms;
+      _displayNameToId = mergedNames;
+    }
+  }
+
   Future<void> loadFromUrl(String url) async {
     final response = await http
         .get(Uri.parse(url.trim()))
@@ -62,7 +141,6 @@ class EpgService {
     }
 
     List<int> rawBytes = response.bodyBytes;
-    // Automatska GZip dekompresija za .xml.gz EPG izvore
     if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
       rawBytes = gzip.decode(rawBytes);
     }
@@ -80,10 +158,12 @@ class EpgService {
       final id = (channelElem.getAttribute('id') ?? '').trim().toLowerCase();
       if (id.isEmpty) continue;
 
+      _registerNameAliases(nameMap, id, id);
+
       for (final nameElem in channelElem.findElements('display-name')) {
-        final displayName = nameElem.innerText.trim().toLowerCase();
+        final displayName = nameElem.innerText.trim();
         if (displayName.isNotEmpty) {
-          nameMap[displayName] = id;
+          _registerNameAliases(nameMap, displayName, id);
         }
       }
     }
@@ -125,7 +205,6 @@ class EpgService {
     _displayNameToId = nameMap;
   }
 
-  /// Pretvara XMLTV format vremena (npr. "20261214201500 +0100") u UTC
   DateTime? _parseXmltvDate(String raw) {
     final cleaned = raw.trim();
     final match = RegExp(
@@ -159,7 +238,27 @@ class EpgService {
     if (idKey.isNotEmpty && _programsByChannel.containsKey(idKey)) {
       return idKey;
     }
-    return _displayNameToId[channelName.trim().toLowerCase()] ?? '';
+
+    final exactName = channelName.trim().toLowerCase();
+    if (_displayNameToId.containsKey(exactName)) {
+      final mapped = _displayNameToId[exactName]!;
+      if (_programsByChannel.containsKey(mapped)) return mapped;
+    }
+
+    final normName = _normalizeName(channelName);
+    if (normName.isNotEmpty) {
+      if (_displayNameToId.containsKey(normName)) {
+        final mapped = _displayNameToId[normName]!;
+        if (_programsByChannel.containsKey(mapped)) return mapped;
+      }
+      final compact = _compactKey(normName);
+      if (_displayNameToId.containsKey(compact)) {
+        final mapped = _displayNameToId[compact]!;
+        if (_programsByChannel.containsKey(mapped)) return mapped;
+      }
+    }
+
+    return '';
   }
 
   NowNextEpg getNowAndNext({
