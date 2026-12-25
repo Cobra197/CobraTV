@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +16,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'xtream_vod_models.dart';
 import 'xtream_vod_service.dart';
 import 'epg_service.dart';
+import 'web_admin.dart';
 final EpgService extraEpgService = EpgService();
 const String kAppVersion = 'v117';
 
@@ -278,6 +279,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final FocusNode _quickOverlayFocusNode = FocusNode();
   final ScrollController _quickOverlayScrollCtrl = ScrollController();
 
+  WebAdminServer? _webAdmin;
+  String? _webAdminIp;
+  static _HomeScreenState? _current;
   final Map<String, ShortEpgInfo> _epgCache = {};
   final Set<String> _epgInFlight = {};
   ShortEpgInfo _currentEpg = const ShortEpgInfo();
@@ -343,6 +347,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
         Expanded(
           child: ListView.builder(
+                  controller: _quickOverlayScrollCtrl,
+                  itemExtent: 44.0,
+                  physics: const AlwaysScrollableScrollPhysics(),
             itemCount: channels.length,
             itemBuilder: (ctx, i) {
               final ch = channels[i];
@@ -402,9 +409,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void initState() {
+    _current = this;
     super.initState();
     _loadUiMode();
-    SharedPreferences.getInstance().then((prefs) { final saved = (prefs.getString('cobratv_extra_epg_url') ?? '').trim(); final u = saved.isEmpty ? _kDefaultExtraEpgUrls : saved; if (u.isNotEmpty) { if (mounted) setState(() => _isUpdatingEpg = true); extraEpgService.loadFromMultipleUrls(u).timeout(const Duration(seconds: 30)).whenComplete(() { if (mounted) setState(() { _isUpdatingEpg = false; _epgCache.clear(); _epgInFlight.clear(); }); }).catchError((_) {}); } });
+    SharedPreferences.getInstance().then((prefs) { final saved = (prefs.getString('cobratv_extra_epg_url') ?? '').trim(); final u = saved.isEmpty ? _kDefaultExtraEpgUrls : saved; if (u.isNotEmpty) { if (mounted) setState(() => _isUpdatingEpg = true); extraEpgService.loadFromMultipleUrls(u)
+        .timeout(const Duration(seconds: 90))
+        .then((_) {
+          if (!mounted) return;
+          setState(() {
+            _isUpdatingEpg = false;
+            _epgCache.clear();
+            _epgInFlight.clear();
+          });
+          _refreshEpgForVisibleChannels();
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _isUpdatingEpg = false);
+        }); } });
     _startLiveWatchdog();
     WidgetsBinding.instance.addObserver(this);
     _initPlayer();
@@ -547,6 +568,103 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<String?> _startWebAdminServer() async {
+    _webAdmin = WebAdminServer();
+    final ip = await _webAdmin!.start(
+      getState: () => {
+        'groups': _allDiscoveredGroups,
+        'groupOrder': _customGroupOrder,
+        'customGroups': _customGroups,
+        'members': _customGroupMembers,
+        'aliases': _groupAliases,
+        'hiddenGroups': _hiddenGroups.toList(),
+        'hiddenChannels': _hiddenChannels.toList(),
+        'channels': _allChannels.map((c) => {'id': c.id, 'name': c.name, 'url': c.url, 'group': c.group, 'logo': c.logo}).toList(),
+      },
+      onAction: (form) async {
+        final action = form['action'] ?? '';
+        if (action == 'reorderGroups') {
+          final order = (form['order'] ?? '').split('|').where((e) => e.isNotEmpty).toList();
+          setState(() => _customGroupOrder = order);
+        } else if (action == 'renameGroup') {
+          final old = form['old'] ?? ''; final nw = form['new'] ?? '';
+          if (old.isNotEmpty && nw.isNotEmpty) setState(() {
+            _groupAliases[old] = nw;
+            final i = _customGroupOrder.indexOf(old); if (i >= 0) _customGroupOrder[i] = nw;
+            if (_customGroups.contains(old)) { _customGroups[_customGroups.indexOf(old)] = nw; _customGroupMembers[nw] = _customGroupMembers.remove(old) ?? []; }
+          });
+        } else if (action == 'addGroup') {
+          final name = (form['name'] ?? '').trim();
+          if (name.isNotEmpty) setState(() {
+            if (!_customGroups.contains(name)) _customGroups.add(name);
+            if (!_customGroupOrder.contains(name)) _customGroupOrder.add(name);
+            _customGroupMembers.putIfAbsent(name, () => []);
+          });
+        } else if (action == 'deleteGroup') {
+          final name = form['name'] ?? '';
+          setState(() { _customGroups.remove(name); _customGroupOrder.remove(name); _customGroupMembers.remove(name); _hiddenGroups.remove(name); });
+        } else if (action == 'moveChannel') {
+          final url = form['url'] ?? ''; final from = form['from'] ?? ''; final to = form['to'] ?? '';
+          setState(() {
+            final list = List<String>.from(_customGroupMembers[from] ?? _allChannels.where((c) => c.group == from).map((c) => c.url).toList());
+            list.remove(url);
+            final dest = List<String>.from(_customGroupMembers[to] ?? []);
+            if (!dest.contains(url)) dest.add(url);
+            _customGroupMembers[from] = list; _customGroupMembers[to] = dest;
+          });
+        } else if (action == 'reorderChannels') {
+          final group = form['group'] ?? '';
+          final order = (form['order'] ?? '').split('|').where((e) => e.isNotEmpty).toList();
+          setState(() => _customGroupMembers[group] = order);
+        } else if (action == 'toggleHideChannel') {
+          final url = form['url'] ?? '';
+          setState(() { if (_hiddenChannels.contains(url)) _hiddenChannels.remove(url); else _hiddenChannels.add(url); });
+        } else if (action == 'toggleHideGroup') {
+          final g = form['group'] ?? '';
+          setState(() { if (_hiddenGroups.contains(g)) _hiddenGroups.remove(g); else _hiddenGroups.add(g); });
+        }
+        await _persistCustomizations();
+        if (mounted) setState(() {});
+      },
+    );
+    _webAdminIp = ip;
+    return ip;
+  }
+
+  Future<String?> _ensureWebAdmin() async {
+    if (_webAdminIp != null) return _webAdminIp;
+    return await _startWebAdminServer();
+  }
+
+  Future<void> _openWebAdminDialog() async {
+    final ip = await _ensureWebAdmin();
+    if (!mounted) return;
+    if (ip == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Web server nije uspio (port zauzet?)')));
+      return;
+    }
+    final url = 'http://$ip:8080';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        title: Text(tr('Web Admin', 'Web-Admin', 'Web Admin', 'Admin Web')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(data: url, size: 220, backgroundColor: Colors.white),
+            const SizedBox(height: 12),
+            SelectableText(url, style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 16)),
+            const SizedBox(height: 6),
+            Text(tr('Skeniraj QR ili upisi adresu na laptopu/mobitelu (isti WiFi)', 'QR scannen oder Adresse auf Laptop/Smartphone eingeben (gleiches WLAN)', 'Scan QR or enter the address on laptop/phone (same WiFi)', 'Escanea QR o escribe la direccion en portatil/movil (misma WiFi)'), textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(tr('Zatvori', 'Schliessen', 'Close', 'Cerrar'))),
+        ],
+      ),
+    );
+  }
   Future<void> _loadSavedData() async {
     final prefs = await SharedPreferences.getInstance();
     final savedLang = prefs.getString('cobratv_lang');
@@ -967,6 +1085,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         });
       }
     }
+  }
+
+  void _refreshEpgForVisibleChannels() {
+    if (!extraEpgService.isLoaded) return;
+    var changed = false;
+    for (final ch in _filteredChannels) {
+      final key = ch.id;
+      if (key.isEmpty) continue;
+      if (_epgCache.containsKey(key)) continue;
+      final nn = extraEpgService.getNowAndNext(tvgId: ch.id, channelName: ch.name);
+      final cur = nn.current;
+      final nxt = nn.next;
+      if (cur == null && nxt == null) continue;
+      String hm(DateTime d) {
+        final l = d.toLocal();
+        return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+      }
+      _epgCache[key] = ShortEpgInfo(
+        nowTitle: cur?.title ?? '',
+        nowTimeRange: cur != null ? '${hm(cur.start)} - ${hm(cur.stop)}' : '',
+        nextTitle: nxt?.title ?? '',
+        nextTimeRange: nxt != null ? '${hm(nxt.start)} - ${hm(nxt.stop)}' : '',
+        currentEntry: cur == null ? null : EpgProgramEntry(
+          title: cur.title,
+          description: cur.description,
+          startUtc: cur.start,
+          endUtc: cur.stop,
+          rawStartStr: cur.start.toIso8601String(),
+        ),
+      );
+      changed = true;
+    }
+    if (changed && mounted) setState(() {});
   }
 
   String _decodeBase64Safe(String raw) {
@@ -2244,14 +2395,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_quickOverlayScrollCtrl.hasClients) return;
       const double itemExtent = 44.0;
-      final double targetOffset = (index * itemExtent) - 120.0;
+      final double targetOffset = (index * itemExtent) - 88.0;
       final double clamped = targetOffset.clamp(
         0.0,
         _quickOverlayScrollCtrl.position.maxScrollExtent,
       );
       _quickOverlayScrollCtrl.animateTo(
         clamped,
-        duration: const Duration(milliseconds: 110),
+        duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
     });
@@ -2319,6 +2470,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const Divider(color: Colors.white24, height: 12),
               Expanded(
                 child: ListView.builder(
+                  controller: _quickOverlayScrollCtrl,
+                  itemExtent: 44.0,
+                  physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: channels.length,
                   itemBuilder: (context, i) {
                     final ch = channels[i];
@@ -4032,6 +4186,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   _ModernSettingsRow(icon: Icons.folder_rounded, title: tr('Grupe filmova i serija', 'Film- & Seriengruppen', 'Movie & series groups', 'Grupos de cine y series'), subtitle: tr('Sakrijte ili preuredite kategorije filmova i serija', 'Film- & VOD-Kategorien verwalten', 'Manage movie & VOD categories', 'Gestionar categorías VOD'), onTap: () => setState(() => _selectedSettingsSection = 2)),
                   const SizedBox(height: 10),
                   _ModernSettingsRow(icon: Icons.language_rounded, title: tr('Jezik', 'Sprache', 'Language', 'Idioma'), subtitle: tr('Odaberite jezik aplikacije (HR, DE, EN, ES)', 'App-Sprache auswählen (HR, DE, EN, ES)', 'Choose app language (HR, DE, EN, ES)', 'Elige el idioma de la app (HR, DE, EN, ES)'), onTap: () => setState(() => _selectedSettingsSection = 3)),
+                  _ModernSettingsRow(
+                    icon: Icons.qr_code_2,
+                    title: tr('Upravljanje na laptopu / mobitelu', 'Verwalten auf Laptop / Smartphone', 'Manage on laptop / phone', 'Gestionar en portatil / movil'),
+                    subtitle: tr('Sortiraj grupe i kanale, dodaj grupe, premjesti kanale (QR)', 'Gruppen und Kanale sortieren, Gruppen hinzufuegen, Kanale verschieben (QR)', 'Sort groups and channels, add groups, move channels (QR)', 'Ordenar grupos y canales, anadir grupos, mover canales (QR)'),
+                    onTap: () => _HomeScreenState._current!._openWebAdminDialog(),
+                  ),
                 ],
               )
             : _selectedSettingsSection == 3
@@ -5809,8 +5969,83 @@ Future<void> _showCobraBackupDialog(BuildContext context) async {
   );
 }
 
+List<String> _getCobraBackupLocations() {
+  final locs = <String>[
+    '/storage/emulated/0/Download/CobraTV',
+    '/storage/emulated/0/Download',
+  ];
+  final roots = <String>[
+    '/storage',
+    '/mnt/media_rw',
+    '/mnt/usb_storage',
+    '/mnt/usbdisk',
+    '/mnt/removable',
+    '/mnt/external_sd',
+    '/mnt/sdcard',
+    '/mnt/media',
+    '/mnt/usb',
+  ];
+  for (final root in roots) {
+    try {
+      final d = Directory(root);
+      if (!d.existsSync()) continue;
+      for (final e in d.listSync()) {
+        if (e is Directory) {
+          final name = e.path.split('/').last;
+          if (name == 'emulated' || name == 'self' || name == '0' ||
+              name == 'storage' || name == 'media_rw' || name == 'media') continue;
+          if (!locs.contains(e.path)) locs.add(e.path);
+        }
+      }
+    } catch (_) {}
+  }
+  return locs;
+}
+Future<String?> _pickCobraBackupLocation(BuildContext context) async {
+  final locs = _getCobraBackupLocations();
+  return await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF1E293B),
+      title: Text(tr('Odaberi mjesto spremanja', 'Speicherort whlen', 'Choose save location', 'Elige ubicacin')),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (int i = 0; i < locs.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    autofocus: i == 0,
+                    onPressed: () => Navigator.of(ctx).pop(locs[i]),
+                    child: Text(
+                      locs[i].endsWith('CobraTV')
+                          ? tr('TV memorija (Download/CobraTV)', 'Interner Speicher (Download/CobraTV)', 'Internal storage (Download/CobraTV)', 'Almacenamiento interno (Download/CobraTV)')
+                          : locs[i].endsWith('Download')
+                              ? tr('Preuzimanja', 'Downloads', 'Downloads', 'Descargas')
+                              : 'USB: ${locs[i].split('/').last}',
+                    ),
+                  ),
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('Odustani', 'Abbrechen', 'Cancel', 'Cancelar')),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 Future<void> _exportCobraBackup(BuildContext context) async {
   try {
+    final target = await _pickCobraBackupLocation(context);
+    if (target == null) return;
     final prefs = await SharedPreferences.getInstance();
     final Map<String, dynamic> data = {};
     for (final key in prefs.getKeys()) {
@@ -5819,30 +6054,12 @@ Future<void> _exportCobraBackup(BuildContext context) async {
     final jsonStr = jsonEncode(data);
     final now = DateTime.now();
     final dateStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final fileName = 'cobratv-backup-$dateStr.json';
-
-    String? savedPath;
-    bool usedFallback = false;
-
-    try {
-      final bytes = utf8.encode(jsonStr);
-      savedPath = null;
-    } catch (_) {
-      savedPath = null;
+    final dir = Directory(target);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
-
-    File file;
-    if (savedPath != null && savedPath.isNotEmpty) {
-      file = File(savedPath);
-      if (!await file.exists()) {
-        await file.writeAsString(jsonStr);
-      }
-    } else {
-      usedFallback = true;
-      file = await _getCobraBackupFile();
-      await file.writeAsString(jsonStr);
-    }
-
+    final file = File('${dir.path}/cobratv-backup-$dateStr.json');
+    await file.writeAsString(jsonStr);
     if (context.mounted) {
       await showDialog<void>(
         context: context,
@@ -5854,40 +6071,12 @@ Future<void> _exportCobraBackup(BuildContext context) async {
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
           ),
           content: Text(
-            (usedFallback
-                    ? tr(
-                        'Uređaj nema odabir datoteke, pa je kopija spremljena u:\n\n',
-                        'Dieses Gerät hat keine Dateiauswahl, daher wurde die Sicherung hier gespeichert:\n\n',
-                        'This device has no file picker, so the backup was saved to:\n\n',
-                        'Este dispositivo no tiene selector de archivos, así que se guardó en:\n\n',
-                      )
-                    : '') +
-                file.path,
+            file.path,
             style: const TextStyle(color: Colors.white70, fontSize: 13),
           ),
           actions: [
-            ElevatedButton.icon(
-              onPressed: () async {
-                try {
-                  final shareFile = File('${Directory.systemTemp.path}/$fileName');
-                  await shareFile.writeAsString(jsonStr);
-                  // Share.shareXFiles removed
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Teilen greška: $e')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.share_rounded, size: 18),
-              label: Text(tr('Podijeli...', 'Teilen...', 'Share...', 'Compartir...')),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-              ),
-            ),
-            TextButton(
+            ElevatedButton(
+              autofocus: true,
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(tr('Gotovo', 'Fertig', 'Done', 'Listo')),
             ),
@@ -5903,71 +6092,82 @@ Future<void> _exportCobraBackup(BuildContext context) async {
     }
   }
 }
-
 Future<void> _importCobraBackup(BuildContext context) async {
   try {
-    File? file;
-    try {
-      final res = null;
-      if (res != null && res.files.single.path != null) {
-        file = File(res.files.single.path!);
-      }
-    } catch (_) {
-      file = null;
-    }
-
-    if (file == null) {
-      final dir = Directory('/storage/emulated/0/Download/CobraTV');
-if (!await dir.exists()) {
-        final dl = Directory('/storage/emulated/0/Download');
-        if (await dl.exists()) {
-          final jsonFiles = dl
-              .listSync()
-              .whereType<File>()
-              .where((f) => f.path.toLowerCase().contains('cobratv-backup') && f.path.toLowerCase().contains('.json'))
-              .toList()
-            ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-          if (jsonFiles.isNotEmpty) {
-            file = jsonFiles.first;
+    final candidates = <File>[];
+    void addFrom(Directory dir) {
+      try {
+        if (!dir.existsSync()) return;
+        for (final e in dir.listSync()) {
+          if (e is File && e.path.toLowerCase().contains('cobra') && e.path.toLowerCase().endsWith('.json')) {
+            candidates.add(e);
           }
         }
-      }
-      if (await dir.exists()) {
-        final jsonFiles = dir
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.toLowerCase().endsWith('.json'))
-            .toList()
-          ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-        if (jsonFiles.isNotEmpty) {
-          file = jsonFiles.first;
-        }
-      }
+      } catch (_) {}
     }
-
-    if (file == null || !await file.exists()) {
-      final legacy = File('/storage/emulated/0/Download/cobra71tv_backup.json');
-      if (await legacy.exists()) {
-        file = legacy;
-      }
+    addFrom(Directory('/storage/emulated/0/Download/CobraTV'));
+    addFrom(Directory('/storage/emulated/0/Download'));
+    for (final root in _getCobraBackupLocations()) {
+      if (root.contains('/storage/emulated')) continue;
+      addFrom(Directory(root));
+      addFrom(Directory('$root/CobraTV'));
     }
-
-    if (file == null || !await file.exists()) {
+    final seen = <String>{};
+    final unique = <File>[];
+    for (final f in candidates) {
+      if (seen.add(f.path)) unique.add(f);
+    }
+    unique.sort((a, b) {
+      try { return b.lastModifiedSync().compareTo(a.lastModifiedSync()); } catch (_) { return 0; }
+    });
+    if (unique.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(tr(
-              'Nije pronađena nijedna JSON sigurnosna kopija.',
-              'Keine JSON-Sicherungsdatei gefunden.',
-              'No JSON backup file found.',
-              'No se encontró ningún archivo de copia JSON.',
-            )),
-          ),
+          SnackBar(content: Text(tr(
+            'Nije pronađena nijedna JSON sigurnosna kopija (provjeri USB).',
+            'Keine JSON-Sicherung gefunden (USB prüfen).',
+            'No JSON backup found (check USB).',
+            'No se encontró copia (revisa USB).',
+          ))),
         );
       }
       return;
     }
-
+    File? file;
+    if (unique.length == 1) {
+      file = unique.first;
+    } else {
+      file = await showDialog<File>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          title: Text(tr('Odaberi kopiju', 'Sicherung wählen', 'Choose backup', 'Elige copia')),
+          content: SizedBox(
+            width: 520,
+            height: 380,
+            child: ListView.builder(
+              itemCount: unique.length,
+              itemBuilder: (_, i) {
+                final f = unique[i];
+                return ListTile(
+                  autofocus: i == 0,
+                  title: Text(f.path.split('/').last),
+                  subtitle: Text(f.parent.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () => Navigator.of(ctx).pop(f),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('Odustani', 'Abbrechen', 'Cancel', 'Cancelar')),
+            ),
+          ],
+        ),
+      );
+      if (file == null) return;
+    }
     final content = await file.readAsString();
     final Map<String, dynamic> data = jsonDecode(content) as Map<String, dynamic>;
     final prefs = await SharedPreferences.getInstance();
@@ -5985,7 +6185,6 @@ if (!await dir.exists()) {
         await prefs.setStringList(entry.key, v.map((e) => e.toString()).toList());
       }
     }
-
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -5993,7 +6192,7 @@ if (!await dir.exists()) {
             'Kopija učitana! Ponovno pokrenite aplikaciju.',
             'Sicherung geladen! App bitte neu starten.',
             'Backup restored! Please restart the app.',
-            '¡Copia restaurada! Reinicie la app.',
+            'Copia restaurada! Reinicie la app.',
           )),
         ),
       );
@@ -6006,7 +6205,6 @@ if (!await dir.exists()) {
     }
   }
 }
-
 class _HoldRepeatIconButton extends StatefulWidget {
   final String tooltip;
   final IconData icon;
@@ -6096,9 +6294,11 @@ class _ModernSettingsRow extends StatefulWidget {
 class _ModernSettingsRowState extends State<_ModernSettingsRow> {
   bool _focused = false;
   @override Widget build(BuildContext context) {
-    final bg = _focused ? const Color(0xFF93C5FD) : const Color(0xFF162033);
-    final fg = _focused ? const Color(0xFF0F172A) : Colors.white;
-    final sub = _focused ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
+    final bg = _focused ? const Color(0xFF3B82F6) : const Color(0xFF162033);
+    final fg = _focused ? Colors.white : Colors.white;
+    final sub = _focused ? Colors.white70 : const Color(0xFFCBD5E1);
+    final borderColor = _focused ? const Color(0xFF60A5FA) : const Color(0xFF26354F);
+    final borderWidth = _focused ? 3.0 : 1.0;
     return Focus(
       autofocus: widget.autofocus,
       onFocusChange: (f) => setState(() => _focused = f),
@@ -6107,20 +6307,33 @@ class _ModernSettingsRowState extends State<_ModernSettingsRow> {
         onTap: widget.onTap,
         borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+          duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: _focused ? Colors.white : const Color(0xFF26354F), width: _focused ? 1.8 : 1.0)),
-          child: Row(children: [Icon(widget.icon, color: _focused ? fg : const Color(0xFF93C5FD), size: 30), const SizedBox(width: 20), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.title, style: TextStyle(color: fg, fontSize: 18, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(widget.subtitle, style: TextStyle(color: sub, fontSize: 14))])), Icon(Icons.chevron_right_rounded, color: fg.withValues(alpha: 0.7), size: 28)]),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor, width: borderWidth),
+            boxShadow: _focused ? [
+              BoxShadow(
+                color: const Color(0xFF3B82F6).withValues(alpha: 0.4),
+                blurRadius: 8,
+                spreadRadius: 2,
+              ),
+            ] : null,
+          ),
+          child: Row(children: [
+            Icon(widget.icon, color: _focused ? Colors.white : const Color(0xFF93C5FD), size: 30),
+            const SizedBox(width: 20),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.title, style: TextStyle(color: fg, fontSize: 18, fontWeight: _focused ? FontWeight.bold : FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(widget.subtitle, style: TextStyle(color: sub, fontSize: 14)),
+            ])),
+            if (_focused) const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 32),
+            if (!_focused) Icon(Icons.chevron_right_rounded, color: fg.withValues(alpha: 0.7), size: 28),
+          ]),
         ),
       ),
     );
   }
 }
-
-
-
-
-
-
-
-
