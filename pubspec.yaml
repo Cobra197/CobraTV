@@ -1,4 +1,4 @@
-name: cobra_tv
+﻿name: cobra_tv
 description: Android TV IPTV Player mit EPG, Catch-up, VOD, PIN-Schutz und QR-Setup
 publish_to: 'none'
 version: 1.0.0+2
@@ -28,4 +28,6 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/app_logo.jpg
+    - assets/app_logo.png
     - assets/app_logo.jpg

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -3045,22 +3045,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     height: 92,
                     padding: EdgeInsets.all(hasFocus ? 5 : 0),
                     decoration: BoxDecoration(
-                      color: hasFocus ? Colors.white : Colors.transparent,
+                      color: Colors.white,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: hasFocus ? Colors.white : const Color(0xFF38BDF8),
-                        width: hasFocus ? 4 : 2,
+                        color: const Color(0xFF38BDF8),
+                        width: 2,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: hasFocus ? Colors.white.withOpacity(0.75) : const Color(0x660284C7),
-                          blurRadius: hasFocus ? 18 : 12,
+                          color: const Color(0x660284C7),
+                          blurRadius: 12,
                         ),
                       ],
                             ),
                             child: ClipOval(
                               child: Image.asset(
-                                'assets/app_logo.jpg',
+                                'assets/app_logo.png',
                                 fit: BoxFit.cover,
                               ),
                     ),
